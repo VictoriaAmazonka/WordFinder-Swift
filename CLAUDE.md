@@ -1,0 +1,264 @@
+# WordFinder: notes for Claude
+
+A word puzzle for iPhone/iPad: read a clue, find the hidden word as a connected path in a 5×5
+letter grid. English and Ukrainian. Version 2.0 is a native SwiftUI rewrite of the .NET MAUI app
+(MAUI source is in git history before commit `dc61767`).
+
+- iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6. No third-party packages until Phase 1 adds Firebase.
+- Bundle ID `com.seniuk.wordfinder`, product ID `com.seniuk.wordfinder.premium` (one non-consumable).
+- Work happens on branch `swift-rewrite`; `main` is the PR target.
+
+## Commands
+
+```bash
+xcodebuild -project WordFinderApp.xcodeproj -scheme WordFinder -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+```
+
+The scheme uses `WordFinder.storekit` for local purchases.
+
+## Layout
+
+| Folder | Contents |
+|---|---|
+| `WordFinder/Core/Grid` | `WordFitter`, `LetterGrid`, seedable RNG (`WordFitter.swift`) |
+| `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
+| `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult` |
+| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 2), `DatabaseBootstrap`, content sync, legacy import |
+| `WordFinder/Store` | `StoreService` (StoreKit 2) |
+| `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics` (logs only today) |
+| `WordFinder/Features` | SwiftUI screens; `Common/Theme.swift` holds colors and button styles |
+| `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
+| `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database tests |
+
+## Rules that must not break
+
+- **Existing players keep everything**: the Premium purchase (StoreKit 2 entitlements), scores and
+  word progress in `Library/Words.db`, and the MAUI `UserDefaults` keys (`IsPro`, `Language`,
+  `Theme`, `Vibrate`, `Click`, `IsFirstGame`, `HintsLeftPerDay`, `LastUsedDay`). Never rename these.
+- **Word IDs are stable.** Progress (`IsPlayed`, `IsAnswered`) is keyed by `Id`. Never renumber or reuse an
+  ID; new words get new IDs. Content updates upsert by `Id` and never reset progress.
+- **SQL uses bound parameters.** Table names come only from `Language.tableSuffix`.
+- **Single payment only.** One Premium purchase unlocks everything, including all future words,
+  languages and features. No subscriptions, consumables or paid word packs.
+- Every user-facing string goes in `Localizable.xcstrings` with both `en` and `uk`.
+- Schema changes are a new step in `Migrations` (bump `latestVersion`) plus a test in `DatabaseTests`.
+- Never commit `GoogleService-Info.plist`, Firebase service-account keys or `.env` files.
+
+## Design: "Ink & Ember"
+
+Mockups (9 screens, private canvas): https://claude.ai/artifact/QFEcwtZW7P8XhJscBn2bcL
+Home, Game, Out-of-hints sheet, Game over/new best, Paywall, Categories & difficulty, Daily
+Challenge, My words, Me (Premium owner).
+
+| Token | Value | Use |
+|---|---|---|
+| background | `#0E1621` | screens (dark-first; light theme derived later) |
+| surface / surface2 | `#172231` / `#1F2D3F` | cards / tiles |
+| border, track | `#2A3A4F`, `#2F4058` | outlines, progress tracks |
+| text / muted | `#F2F5F8` / `#9AABBF` | |
+| ember (action) | `#FF8F5E`, text on it `#1A0E08` | primary buttons, selected tiles, active tab |
+| teal (help) | `#5CC6D6`, bg `#14303A` | hints only |
+| gold (Premium) | `#FFC857`, text on it `#1F1604`, card `#221D14` / border `#5C4A22` | Premium only, never elsewhere |
+| success | `#5BD69B`, bg `#133227` | solved words, stars |
+
+Fonts: **Unbounded** (headings, tiles, numbers) and **Manrope** (UI). Both OFL, both Cyrillic; bundle them.
+Radii: tiles 16, cards 20–28, buttons 16–18. Min touch target 44 pt. Icons: SF Symbols.
+
+### Motion (the game should always feel alive)
+Keep motion in one place: `Features/Common/Motion.swift` (shared springs, durations,
+`PhaseAnimator`/`keyframeAnimator` helpers). Every animation pairs with a haptic and/or sound from
+`FeedbackService`, and has a calm fallback when **Reduce Motion** is on (fade or no motion instead
+of movement/scale; confetti off).
+
+| Moment | Animation | Feel |
+|---|---|---|
+| New word | tiles drop in row by row with a stagger (~25 ms each), clue fades up | spring 0.35 s, light tick |
+| Tap/swipe a tile | tile pops (scale 1.0→1.08→1.0), turns ember; letter flies into its answer slot | `.snappy`, selection haptic + tap sound |
+| Path line | line between selected tiles draws itself (`trim` animation) and follows the finger while swiping | 0.15 s |
+| Undo / clear | last tile shrinks back, slot letter falls out | 0.2 s |
+| Correct word | tiles flip to green in path order (wave), word bounces, "+1" floats to the score, score counter rolls (`contentTransition(.numericText())`) | success haptic + sound |
+| Wrong word | answer row shakes (existing `ShakeEffect`), tiles flash briefly | error haptic |
+| Hint | target tile pulses with a teal glow 2×; "−5 s" chip slides up from the timer and fades | soft haptic |
+| Timer | bar shrinks smoothly; last 10 s turns ember and pulses each second | tick haptic in last 5 s |
+| Skip | grid slides out left, new grid slides in from the right | 0.3 s |
+| Game over / new best | score counts up from 0, "New best" badge stamps in, confetti burst | heavy haptic |
+| Streak / Daily | flame flickers on Home; finished day dot fills with a ring burst | |
+| Paywall | gold tiles "BUY ONCE" assemble on appear; buy button has a slow shimmer | no motion loop when Reduce Motion is on |
+| Screen changes | `matchedGeometryEffect` from a Home mode card into the Game header; sheets use system springs | |
+
+Rules: 60/120 fps on an iPhone 12 (profile with Instruments before release); animations never
+block input (the next tap is accepted during an animation); no animation longer than 0.6 s in
+the game loop; `GameEngine` stays UI-free (views react to its state changes, the engine never waits on animations).
+
+## Implementation plan
+
+Each phase ends with green tests, a TestFlight build and the listed "done when". Phases 1–2
+are sequential; Phase 3 (content) runs alongside Phase 2; Phases 6–9 can run in parallel once 4 is done.
+
+| # | Phase | Release |
+|---|---|---|
+| 1 | Foundations (design system, tab bar, Firebase, analytics) | internal |
+| 2 | Core game and conversion (new Game, paywall, triggers) | 2.1 |
+| 3 | Fill the words database (≈2,500 words per language) | ships with 2.1/2.2 |
+| 4 | Remote word updates via Firebase | 2.2 |
+| 5 | Categories, difficulty, grid sizes | 2.2 |
+| 6 | Global rating with seeded starting results | 2.3 |
+| 7 | Daily Challenge and streaks | 2.3 |
+| 8 | Rewarded and interstitial ads | 2.4 |
+| 9 | Learning mode, Me screen, iCloud sync | 2.5 |
+| 10 | Polish and growth | 2.6+ |
+
+### Phase 1: Foundations (≈1 week)
+- `Theme.swift` → design tokens above; bundle Unbounded + Manrope; reusable `PrimaryButton`,
+  `PremiumButton`, `Card`, `Tile`, `Chip`, `SegmentedPicker`, `BottomSheet`.
+- Root `TabView`: Play, Daily, Words, Me (Daily/Words can show "coming soon" until their phases).
+- Add Firebase via SPM using the **existing Firebase account** (new iOS app entry for
+  `com.seniuk.wordfinder`): `FirebaseCore`, `FirebaseAnalytics`, `FirebaseCrashlytics`,
+  `FirebaseAuth`, `FirebaseFirestore`, `FirebaseAppCheck` (App Attest), `FirebaseStorage`.
+  Keep `GoogleService-Info.plist` out of git (add it to `.gitignore`; CI injects it).
+- Implement `AnalyticsService` on Firebase Analytics (events already defined in `Analytics.swift`).
+- Anonymous Firebase Auth on first launch (needed by Phases 4 and 6).
+- Update the App Privacy label (analytics, crash data, gameplay identifiers).
+- **Done when:** every existing screen uses the new tokens, events show in Firebase DebugView, no
+  regressions in upgrade-from-1.x test.
+
+### Phase 2: Core game and conversion (≈2 weeks) → release 2.1
+- Game screen per mockup: answer slots, path line between selected tiles, **swipe-to-select**
+  along adjacent tiles (tap still works), timer bar, "−5 s" penalty chip, Clear/Hint/Skip.
+- New hint type "highlight next tile" (teal dashed outline). Stars per word (0 hints = 3★).
+- All game animations from the **Motion** table (new word, tap, path line, correct/wrong, hint,
+  timer, skip, game over) with matching haptics/sounds and Reduce Motion fallbacks.
+  Remaining rows (streak, paywall, screen transitions) land with their screens.
+- Out-of-hints bottom sheet with Premium offer (show `product.displayPrice`). The "watch a
+  video" button stays hidden until Phase 8.
+- Game over: new-best state with confetti + haptic, stats, words of the round, share button.
+- Paywall per mockup (Free vs Premium table, price, Restore, Terms, Privacy, Family Sharing).
+  Triggers: out of hints, new best, 50/80/100 % of free words, locked category/difficulty, soft
+  paywall on 3rd session. Log `paywall_shown(source)` for each.
+- Free tier: 5 hints/day (was 20), 2 per word (was 3); always at least 1. Clamp the stored
+  `HintsLeftPerDay` for existing players. Existing buyers get a "Founder" badge.
+- **Done when:** paywall-view → purchase is measurable per source in Analytics, and a 5-minute
+  game holds 60 fps with no dropped taps during animations (Instruments, iPhone 12 or older).
+
+### Phase 3: Fill the words database (≈2–3 weeks, content work runs in parallel with Phase 2)
+Goal: from 683 to **about 2,500 words per language** (EN and UA), at least 50–80 words per
+category, about 30 categories, mix 30 % Easy / 40 % Medium / 30 % Hard, **200 free words** per language.
+- Schema v3 (`Migrations`): add `EasierClue TEXT`, `Translation TEXT` (word in the other language,
+  for learning mode), `AddedInVersion INTEGER`, `IsDaily INTEGER` (reserved for the Daily pool).
+- Content repo folder `Content/` (source of truth, reviewed in PRs): `en.csv`, `uk.csv`,
+  `categories.csv` with `id, word, clue, easier_clue, translation, category, complexity, is_pro`.
+  Keep existing IDs 1–683; new IDs start at 1001 per language.
+- Generation tool `Tools/wordgen/` (script, not shipped): word candidates per category from open
+  word lists (English WordNet; Wiktionary for UA, CC BY-SA, so rewrite clues and keep attribution),
+  then an LLM writes `clue` and `easier_clue` (max 12 words; never the word, its root or a translation;
+  no letter counts; family-friendly).
+- Automatic checks before a row is accepted: word length 4–10 for 5×5 (longer words are tagged for
+  6×6), only letters of the language's alphabet, no duplicates across the table, clue does not
+  contain the word or its first 4–5 letters, clue length limit, every category ≥ 50 words.
+- Human review: all Ukrainian rows in categories that had 1–3 words ("Містика", "Бізнес",
+  "Історія"), plus a random 10 % of the rest. Fix or merge thin UA categories.
+- Build step `Tools/wordgen build` → regenerates `Resources/Words.db` from the CSVs and a
+  `Content/manifest.json` (version, counts per language/category, SHA-256).
+- Choose which 200 words per language are free (mostly Easy/Medium, spread across 5 free categories).
+- **Done when:** bundled `Words.db` has ≈2,500 words per language, all checks pass in CI,
+  `DatabaseTests` cover the v3 migration and that upgrading keeps progress for IDs 1–683.
+
+### Phase 4: Remote word updates via Firebase (≈1 week)
+- Firebase Storage holds versioned packs `content/{lang}/v{N}.json` (or `.sqlite`); Firestore doc
+  `content/manifest` holds `{version, minAppBuild, packs: [{lang, path, sha256, count}]}`.
+- `RemoteContentService`: on launch/foreground (at most once a day), read the manifest, download
+  newer packs, verify SHA-256, upsert by `Id` through the existing content sync (never touch
+  `IsPlayed`/`IsAnswered`), store the applied version in `UserDefaults`. Offline: no-op.
+- "New words added" banner on Home; Me screen shows "N new words this month, included".
+- `Tools/wordgen publish` uploads a pack + manifest with the Firebase Admin SDK (service-account key
+  stays local, never in git). Firestore/Storage rules: public read of `content/**`, no client writes.
+- **Done when:** publishing 150 words from the tool reaches a TestFlight build without an app update.
+
+### Phase 5: Categories, difficulty, grid sizes (≈1 week) → release 2.2
+- Categories & difficulty screen per mockup; filters in `GameRepository` (category, complexity).
+- `WordFitter` for 4×4 and 6×6 (`GameEngine.gridSize` becomes a parameter). Hard, 4×4, 6×6 and
+  25 of 30 categories are Premium; tapping a locked one opens the paywall.
+- **Done when:** every combination produces a solvable grid in `WordFitterTests` (seeded, 1,000 runs).
+
+### Phase 6: Global rating (leaderboards) (≈2 weeks)
+- Boards per **mode × language × period**: `timed2|timed5|timed10|survival` × `en|uk` ×
+  `all|week-YYYY-WW`, plus `daily-{n}` (fastest time for the Daily Challenge, Phase 7).
+- Firestore: `players/{uid}` `{nickname, createdAt, countryCode?}`;
+  `leaderboards/{boardId}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}`.
+  Clients **cannot write** entries (rules deny); only the HTTPS Cloud Function `submitScore` does.
+  (Cloud Functions need the Blaze plan on the existing account.)
+- `submitScore` checks App Check + auth, rejects impossible results (e.g. more words than
+  mode seconds / 6, score jumps), keeps the best per player, rate-limits.
+- Rank: top 50 by `score desc`; the player's own rank with a Firestore `count()` query
+  (`score > mine`). Show "You · #128 of 3,402" pinned at the bottom of the list.
+- Nickname picker (unique-ish, profanity filter, EN + UA lists) on first leaderboard visit.
+  "Delete my rating data" in Me (Apple account-deletion rule 5.1.1(v)) deletes `players/{uid}` and entries.
+- **Seeded starting results** so the first players are not alone:
+  - `Tools/seed-leaderboard` (Admin SDK) and a scheduled function create seed entries with
+    `isSeed: true`: about 150 per all-time board, 40 per weekly board (regenerated each week),
+    25 per daily board.
+  - Realistic nicknames from EN and UA name/handle lists; scores from a log-normal distribution
+    per mode (start: 2 min median 4, 5 min median 8, 10 min median 15) with
+    `updatedAt` spread over the past weeks. Seeds stay **beatable**: cap at about the 90th percentile,
+    so a good real player can reach #1.
+  - Seeds retire as real players arrive: once a board has ≥ 100 real entries, hide seeds
+    (`isSeed == false` filter) and stop generating them. Analytics and anti-cheat ignore seeds.
+  - Recalibrate the distributions from real `game_finished` data after 2–4 weeks.
+- Optional: mirror scores to Game Center for achievements only (rating stays in Firebase).
+- **Done when:** a fresh install sees a full board with itself ranked among seeds; rules tests
+  (Firebase emulator) prove clients can't write entries.
+
+### Phase 7: Daily Challenge and streaks (≈1.5 weeks) → release 2.3
+- 5 words a day, same for everyone: `daily/{n}` in Firestore (word IDs + RNG seed), published
+  ahead by `Tools/wordgen daily` from a separate pool (`IsDaily`); grids built with the seeded RNG
+  so everyone gets the same grid. Fallback: deterministic pick from the bundled pool by date.
+- Daily screen per mockup: share card (image via `ImageRenderer` + `ShareLink`), week streak,
+  archive (Premium), daily leaderboard (Phase 6). Streak freeze once a week for Premium.
+- Local notifications: "Daily is ready", "Keep your 7-day streak". Ask permission after the 2nd daily.
+- **Done when:** two devices on the same day get identical grids and compare on one board.
+
+### Phase 8: Rewarded and interstitial ads (≈1.5 weeks) → release 2.4
+Ads earn from players who never buy, and "No ads" is one more Premium benefit (the paywall
+table already lists it). Premium players never see an ad, and nothing loads an ad SDK request for them.
+- **Google AdMob** via SPM (same Google/Firebase account; link AdMob to the Firebase project so
+  ad revenue shows next to Analytics). Wrap it in `AdService` protocol so the game never imports the SDK.
+- **Consent first:** Google UMP consent form (GDPR/EEA, UK), then App Tracking Transparency
+  prompt (only after the 2nd game, with a short explainer screen). Without consent, serve
+  non-personalized ads. Add `NSUserTrackingUsageDescription` (en + uk) and Google's
+  `SKAdNetworkItems` to Info.plist; update the App Privacy label (advertising data).
+- **Rewarded video (opt-in only, never forced):**
+  - "+1 hint" in the out-of-hints sheet (the mockup's "Watch a short video" button; hide that
+    button until this phase ships or when no ad is loaded).
+  - "+30 s" offer when a timed game ends within 10 words of the player's best.
+  - Cap: 5 rewarded hints/day. The reward is granted only in the SDK's reward callback.
+  - Rewarded hints don't count for stars (a word solved with one is ★★ at most).
+- **Interstitial (free players only):** between games, at most once every 3 games and
+  ≥ 3 minutes apart, never in the first session, never during the Daily Challenge, never right
+  after a purchase prompt was dismissed.
+- Preload one ad of each type and pause the game timer while an ad is on screen
+  (reuse `GameTimer.pause(.dialog)`).
+- Remote Config switches: `ads_enabled`, `interstitial_every_n_games`, `rewarded_daily_cap`,
+  so frequency can be tuned or ads turned off without an update.
+- Analytics: `ad_offer_shown(type, source)`, `ad_watched(type)`, `ad_reward_granted`,
+  `ad_failed(reason)`; compare Premium conversion for players who see ads vs. a no-ads holdout (10 %).
+- Tests: `AdService` mock in `GameEngineTests` (reward only on callback; Premium never asks for ads).
+- **Done when:** rewarded hint works end to end in TestFlight with AdMob test ad units, and
+  Premium users get zero ad requests (verified in AdMob request logs).
+
+### Phase 9: Learning mode, Me screen, sync (≈1.5 weeks) → release 2.5
+- My words screen: found/no-hint/missed counts, review missed words (come back sooner),
+  EN↔UA translation, "Look it up" via `UIReferenceLibraryViewController`.
+- Me screen: Premium/Founder card, best scores per mode, settings (language, theme & tiles, reminder,
+  sounds, haptics, iCloud sync). iCloud sync of scores/streaks via `NSUbiquitousKeyValueStore`.
+- **Done when:** progress survives reinstall on a second device with the same Apple ID.
+
+### Phase 10: Polish and growth (ongoing) → 2.6+
+Light theme, themes/tile skins (Premium), widgets (word of the day, streak), App Intents,
+iPad layout, accessibility pass (VoiceOver grid, Dynamic Type, Reduce Motion), on-device
+"easier clue" with Foundation Models (iOS 26+, fallback to stored `EasierClue`), more languages,
+custom word lists, friend duels (seeded grids). Raise the price as content grows (§5.2 of the plan).
+
+### Release checklist (every phase)
+- Upgrade test: App Store build → play → install new build over it; Premium, scores, progress intact.
+- StoreKit sandbox purchase, restore, refund (revocation) and Ask to Buy.
+- `en` and `uk` strings complete; screenshots updated when UI changed.
