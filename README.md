@@ -1,29 +1,76 @@
 # WordFinder - Guess the Word
 
-WordFinder is an engaging word puzzle game designed to challenge players' vocabulary and problem-solving skills.
-It is built on .NET MAUI, ensuring a seamless gaming experience across various devices.
+A word puzzle for iPhone and iPad: read a short description and find the hidden word in a 5×5
+grid of letters. English and Ukrainian dictionaries, timed and freeplay modes, hints.
 
-## Gameplay Overview
+[Download on the App Store](https://apps.apple.com/ua/app/word-finder-guess-the-word/id6502400462)
 
-In this game, players are presented with a short word description and must decipher the hidden word from within a 5x5 character matrix. The word is cunningly concealed amidst other letters, adding an element of challenge to the gameplay.
+![Screenshot](Docs/Screenshot.png)
 
-### Features:
+Version 2.0 is a native SwiftUI rewrite of the earlier .NET MAUI app (1.x). The MAUI source,
+which also built the Android app, is in this repository's git history before this rewrite.
 
-- **Hidden Word Matrix:** A 5x5 grid of characters hides the target word, shuffled with other letters to confound players.
-- **Word Description:** Each word is accompanied by a brief description to provide context and aid players in their quest.
-- **Random Letter Hints:** Players can opt to reveal random letters from the hidden word to assist in their guessing.
-- **Word Categories:** (_planned_) Players can select from a variety of categories such as animals, cities, food, etc., or even input their own words. The complexity of the words varies based on the chosen category.
-- **Time Challenge:** A global time counter adds an extra layer of challenge, encouraging players to solve each word within a specified time limit.
+- iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6, no third-party packages
+- Same bundle ID (`com.seniuk.wordfinder`) and product ID (`com.seniuk.wordfinder.premium`)
+- Version 2.0, build 20000 (the MAUI build was 10042)
 
-## Live
+## Run
 
-Download game from [AppStore](https://apps.apple.com/ua/app/word-finder-guess-the-word/id6502400462) &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; [Goodle Play Market](https://play.google.com/store/apps/details?id=com.seniuk.wordfinder&pcampaignid=web_share)
+Open `WordFinderApp.xcodeproj` and run the **WordFinder** scheme. Tests: `⌘U`, or
 
-![iOS-QR](./Docs/Images/iOSQR.png) &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ![Android-QR](./Docs/Images/AndroidQR.png)
+```bash
+xcodebuild -project WordFinderApp.xcodeproj -scheme WordFinder -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
+```
 
-## Preview
+The scheme uses `WordFinder.storekit` for local purchase testing. If prices don't show in a local
+run, select that file under Edit Scheme → Run → Options → StoreKit Configuration.
 
-![PreviewImage](./Docs/Images/Screenshot.png)
+## Layout
 
+| Folder | Contents | Ported from |
+|---|---|---|
+| `Core/Grid` | `WordFitter`, `LetterGrid` (seedable RNG) | `WordFitter`, `TableService` |
+| `Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` | `GameModel`, `GameHintsModel`, `GameTimer` |
+| `Data` | SQLite wrapper, `GameRepository`, migrations, content sync, legacy import | `GameDatabase`, `DbUpdater*`, `ResourceManager` |
+| `Store` | `StoreService` (StoreKit 2) | `LicenseService` |
+| `Services` | settings, sound/haptics, analytics | `GameSettings`, `TouchFeedbackService`, `Sound` |
+| `Features` | SwiftUI screens, paywall | `Views/*`, `ViewModels/*` |
+| `Resources` | `Words.db`, sounds, asset catalog, `Localizable.xcstrings` (en, uk) | `Resources/*` |
 
+## What existing players keep
 
+- **Premium**: StoreKit 2 sees purchases made through the MAUI plugin (same App Store transactions).
+- **Scores and word progress**: the app uses the MAUI database file (`Library/Words.db`) in place.
+  `LegacyImporter` checks it on first launch and replaces it only if it can't be read (the old
+  file is kept as `Words-unreadable-*.db`).
+- **Settings and daily hint count**: same `UserDefaults` keys (`IsPro`, `Language`, `Theme`,
+  `Vibrate`, `Click`, `IsFirstGame`, `HintsLeftPerDay`, `LastUsedDay`).
+- **New words in later updates**: replace `Resources/Words.db` and bump the build number.
+  `ContentSync` adds new words and refreshes clues by `Id` without touching progress.
+
+Before release, test the upgrade on a real device: install the current App Store build, play
+a few games, then install this build over it.
+
+## MAUI bugs fixed in the port
+
+1. Random direction never picked the last allowed direction.
+2. A blocked step never retried other directions (`allowedDirections &= ~allowedDirections`).
+3. Words never started in the last row or column.
+4. "New record" never showed (the score was saved before the best score was read).
+5. `DeployDB` ignored its file-name argument.
+6. Word counts loaded every row (now `COUNT(*)`).
+7. Purchase errors were swallowed and refunds kept Premium forever.
+8. SQL was built by string interpolation (now bound parameters; table names only come from an enum).
+9. The daily hint reset used `Month*100+Day` (now a calendar-day check).
+
+Also fixed: the Ukrainian filler alphabet had the Macedonian "Ѓ" instead of "Ґ"; the Ukrainian
+"Best score" label had a Latin "e"; hints and "Next" could place the wrong copy of a repeated
+letter (e.g. "LEVEL") and get stuck.
+
+## Still to do in App Store Connect
+
+- Turn on **Family Sharing** for the Premium product. The paywall already promises it, so do this
+  or remove that line in `Localizable.xcstrings`.
+- Optionally make Premium a **promoted in-app purchase**.
+- Connect a real analytics backend: implement `AnalyticsService` for TelemetryDeck, Firebase or
+  PostHog. Until then events are only written to the system log.

@@ -1,0 +1,37 @@
+{
+  "identifier" : "6C7C1E52",
+  "nonRenewingSubscriptions" : [ ],
+  "products" : [
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : true,
+      "internalID" : "6502400463",
+      "localizations" : [
+        {
+          "description" : "Unlock all words, more hints and every future update.",
+          "displayName" : "Word Finder Premium",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "Усі слова, більше підказок і всі майбутні оновлення.",
+          "displayName" : "Word Finder Преміум",
+          "locale" : "uk"
+        }
+      ],
+      "productID" : "com.seniuk.wordfinder.premium",
+      "referenceName" : "Premium",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "6502400462",
+    "_developerTeamID" : "",
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [ ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}
