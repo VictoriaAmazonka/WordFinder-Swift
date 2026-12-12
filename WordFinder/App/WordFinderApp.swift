@@ -2,47 +2,39 @@ import SwiftUI
 
 @main
 struct WordFinderApp: App {
-    @State private var app = AppModel()
+    @State private var app: AppModel
     @State private var router = Router()
+
+    init() {
+        Typography.registerFonts()
+        // Firebase must be configured before AppModel picks its analytics services.
+        FirebaseBootstrap.configureIfAvailable()
+        _app = State(initialValue: AppModel())
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
                 .environment(router)
-                .onAppear { app.applyTheme() }
-                .onChange(of: app.settings.theme) { app.applyTheme() }
         }
     }
 }
 
+/// Dark-only until Phase 10: the stored `AppSettings.theme` is kept but no longer applied.
 struct RootView: View {
     @Environment(AppModel.self) private var app
-    @Environment(Router.self) private var router
 
     var body: some View {
-        @Bindable var router = router
-        if let error = app.startupError {
-            StartupErrorView(message: error)
-        } else {
-            NavigationStack(path: $router.path) {
-                HomeView()
-                    .navigationDestination(for: Route.self) { route in
-                        Group {
-                            switch route {
-                            case .game(let mode, _): GameView(mode: mode)
-                            case .gameOver(let result): GameOverView(result: result)
-                            case .bestScore: BestScoreView()
-                            case .settings: SettingsView()
-                            }
-                        }
-                        .toolbar(.hidden, for: .navigationBar)
-                        .navigationBarBackButtonHidden()
-                    }
-                    .toolbar(.hidden, for: .navigationBar)
+        Group {
+            if let error = app.startupError {
+                StartupErrorView(message: error)
+            } else {
+                AppShell()
             }
-            .tint(Color.wfPrimary)
         }
+        .tint(Ink.ember)
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -51,16 +43,17 @@ private struct StartupErrorView: View {
 
     var body: some View {
         ZStack {
-            ScreenBackground()
+            Ink.background.ignoresSafeArea()
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle")
-                    .font(.largeTitle)
-                    .foregroundStyle(Color.wfAccentStrong)
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(Ink.ember)
                 Text(verbatim: "Word Finder could not open its word list.")
-                    .normalLabel()
+                    .textStyle(.rowTitle)
+                    .foregroundStyle(Ink.text)
                 Text(verbatim: message)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .textStyle(.footnoteRegular)
+                    .foregroundStyle(Ink.textMuted)
             }
             .multilineTextAlignment(.center)
             .padding(32)

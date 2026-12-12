@@ -16,6 +16,16 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXBuildFile section */
+		F1BA5E000000000000000200 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000100 /* FirebaseCore */; };
+		F1BA5E000000000000000201 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000101 /* FirebaseAnalytics */; };
+		F1BA5E000000000000000202 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000102 /* FirebaseCrashlytics */; };
+		F1BA5E000000000000000203 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000103 /* FirebaseAuth */; };
+		F1BA5E000000000000000204 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000104 /* FirebaseFirestore */; };
+		F1BA5E000000000000000205 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000105 /* FirebaseAppCheck */; };
+		F1BA5E000000000000000206 /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = F1BA5E000000000000000106 /* FirebaseStorage */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		A10000000000000000000002 /* WordFinder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WordFinder.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000003 /* WordFinderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WordFinderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -40,6 +50,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F1BA5E000000000000000200 /* FirebaseCore in Frameworks */,
+				F1BA5E000000000000000201 /* FirebaseAnalytics in Frameworks */,
+				F1BA5E000000000000000202 /* FirebaseCrashlytics in Frameworks */,
+				F1BA5E000000000000000203 /* FirebaseAuth in Frameworks */,
+				F1BA5E000000000000000204 /* FirebaseFirestore in Frameworks */,
+				F1BA5E000000000000000205 /* FirebaseAppCheck in Frameworks */,
+				F1BA5E000000000000000206 /* FirebaseStorage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -91,6 +108,15 @@
 				A10000000000000000000005 /* WordFinder */,
 			);
 			name = WordFinder;
+			packageProductDependencies = (
+				F1BA5E000000000000000100 /* FirebaseCore */,
+				F1BA5E000000000000000101 /* FirebaseAnalytics */,
+				F1BA5E000000000000000102 /* FirebaseCrashlytics */,
+				F1BA5E000000000000000103 /* FirebaseAuth */,
+				F1BA5E000000000000000104 /* FirebaseFirestore */,
+				F1BA5E000000000000000105 /* FirebaseAppCheck */,
+				F1BA5E000000000000000106 /* FirebaseStorage */,
+			);
 			productName = WordFinder;
 			productReference = A10000000000000000000002 /* WordFinder.app */;
 			productType = "com.apple.product-type.application";
@@ -145,6 +171,9 @@
 			);
 			mainGroup = A10000000000000000000007;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000008 /* Products */;
 			projectDirPath = "";
@@ -261,6 +290,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Word Finder";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.word-games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -291,6 +324,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Word Finder";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.word-games";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -381,6 +418,54 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+/* Begin XCRemoteSwiftPackageReference section */
+		F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.3.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F1BA5E000000000000000100 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		F1BA5E000000000000000101 /* FirebaseAnalytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalytics;
+		};
+		F1BA5E000000000000000102 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
+		};
+		F1BA5E000000000000000103 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		F1BA5E000000000000000104 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		F1BA5E000000000000000105 /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
+		};
+		F1BA5E000000000000000106 /* FirebaseStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1BA5E000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseStorage;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000001 /* Project object */;
 }

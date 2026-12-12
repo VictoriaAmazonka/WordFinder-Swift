@@ -53,6 +53,46 @@ enum AnalyticsEvent: Equatable {
         default: [:]
         }
     }
+
+    /// Typed parameters for Firebase: numbers stay numbers, bools become 0/1 (Firebase convention).
+    /// Names are snake_case and ≤ 40 chars; string values are cut to Firebase's 100-char limit.
+    var firebaseParameters: [String: AnalyticsValue] {
+        switch self {
+        case .appLaunched(let isPro), .hintsExhausted(let isPro): ["is_pro": .bool(isPro)]
+        case .gameStarted(let mode): ["mode": .int(mode.storedDuration)]
+        case .gameFinished(let mode, let score, let isRecord):
+            ["mode": .int(mode.storedDuration), "score": .int(score), "is_record": .bool(isRecord)]
+        case .paywallShown(let source), .purchaseStarted(let source): ["source": .string(source.rawValue)]
+        case .purchaseFailed(let reason): ["reason": .string(String(reason.prefix(100)))]
+        default: [:]
+        }
+    }
+
+    /// The Premium state this event reveals, used for the `is_pro` user property and Crashlytics key.
+    var revealedIsPro: Bool? {
+        switch self {
+        case .appLaunched(let isPro): isPro
+        case .purchaseSucceeded, .restoreSucceeded: true
+        case .entitlementRevoked: false
+        default: nil
+        }
+    }
+}
+
+/// A Firebase-compatible parameter value.
+enum AnalyticsValue: Equatable, Sendable {
+    case int(Int)
+    case string(String)
+
+    static func bool(_ value: Bool) -> AnalyticsValue { .int(value ? 1 : 0) }
+
+    /// The value as Firebase expects it (`NSNumber` or `String`).
+    var firebaseValue: Any {
+        switch self {
+        case .int(let value): NSNumber(value: value)
+        case .string(let value): value
+        }
+    }
 }
 
 /// Where the paywall was opened from.
@@ -65,9 +105,22 @@ enum PaywallSource: String, Identifiable {
     var id: String { rawValue }
 }
 
-/// Swap `LogAnalytics` for a TelemetryDeck, Firebase or PostHog adapter when an account is set up.
+/// `LogAnalytics` always; `FirebaseAnalyticsService` too when Firebase is configured (see `AppModel`).
 protocol AnalyticsService {
     func track(_ event: AnalyticsEvent)
+}
+
+/// Forwards every event to several services (e.g. the log and Firebase).
+struct CompositeAnalytics: AnalyticsService {
+    let services: [any AnalyticsService]
+
+    init(_ services: [any AnalyticsService]) {
+        self.services = services
+    }
+
+    func track(_ event: AnalyticsEvent) {
+        services.forEach { $0.track(event) }
+    }
 }
 
 struct LogAnalytics: AnalyticsService {

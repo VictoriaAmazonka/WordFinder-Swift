@@ -3,3 +3,11 @@ xcuserdata/
 DerivedData/
 build/
 .DS_Store
+
+# Firebase config and secrets (CI injects GoogleService-Info.plist)
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+*-firebase-adminsdk-*.json
+serviceAccount*.json
+.env
+.env.*

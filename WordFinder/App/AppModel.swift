@@ -9,11 +9,14 @@ final class AppModel {
     let analytics: any AnalyticsService
     let store: StoreService
     let feedback: FeedbackService
+    let auth = AuthService()
     let repository: GameRepository?
     let startupError: String?
 
     init(defaults: UserDefaults = .standard) {
-        let analytics = LogAnalytics()
+        let analytics: any AnalyticsService = FirebaseBootstrap.isConfigured
+            ? CompositeAnalytics([LogAnalytics(), FirebaseAnalyticsService()])
+            : LogAnalytics()
         let settings = AppSettings(defaults: defaults)
         self.analytics = analytics
         self.settings = settings
@@ -30,6 +33,9 @@ final class AppModel {
             startupError = String(describing: error)
         }
         analytics.track(.appLaunched(isPro: store.isPro))
+
+        // Anonymous sign-in runs in the background; startup never waits for it.
+        Task { [auth] in await auth.signInAnonymouslyIfNeeded() }
     }
 
     /// Applies the Auto / Light / Dark setting to every window.
@@ -45,26 +51,50 @@ final class AppModel {
     }
 }
 
+/// Destinations pushed on the Play tab's stack. Game and Game over are full screen (the tab bar hides).
 enum Route: Hashable {
     case game(GameMode, id: UUID)
     case gameOver(GameResult)
-    case bestScore
-    case settings
+}
+
+/// Root tabs (Play, Daily, Words, Me).
+enum AppTab: Hashable, CaseIterable {
+    case play
+    case daily
+    case words
+    case me
 }
 
 @Observable
 final class Router {
+    /// Selected root tab.
+    var tab: AppTab = .play
+    /// Play tab navigation path.
     var path: [Route] = []
+    /// Paywall presented over the whole app (`nil` = hidden).
+    var paywallSource: PaywallSource?
 
-    func push(_ route: Route) { path.append(route) }
+    /// True while a full-screen route (Game, Game over) is on the Play stack.
+    var isTabBarHidden: Bool { tab == .play && !path.isEmpty }
+
+    func push(_ route: Route) {
+        tab = .play
+        path.append(route)
+    }
+
     func popToRoot() { path.removeAll() }
 
     func startGame(_ mode: GameMode) {
+        tab = .play
         path = [.game(mode, id: UUID())]
     }
 
     func showGameOver(_ result: GameResult) {
         if case .game = path.last { path.removeLast() }
         path.append(.gameOver(result))
+    }
+
+    func showPaywall(source: PaywallSource) {
+        paywallSource = source
     }
 }

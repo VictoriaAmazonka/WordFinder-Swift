@@ -4,7 +4,8 @@ A word puzzle for iPhone/iPad: read a clue, find the hidden word as a connected 
 letter grid. English and Ukrainian. Version 2.0 is a native SwiftUI rewrite of the .NET MAUI app
 (MAUI source is in git history before commit `dc61767`).
 
-- iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6. No third-party packages until Phase 1 adds Firebase.
+- iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6. Only third-party package: Firebase (SPM, `firebase-ios-sdk` 13.x).
+  Firebase stays off unless `GoogleService-Info.plist` is in `WordFinder/Resources/` (gitignored); setup in `Docs/Firebase.md`.
 - Bundle ID `com.seniuk.wordfinder`, product ID `com.seniuk.wordfinder.premium` (one non-consumable).
 - Work happens on branch `swift-rewrite`; `main` is the PR target.
 
@@ -14,7 +15,11 @@ letter grid. English and Ukrainian. Version 2.0 is a native SwiftUI rewrite of t
 xcodebuild -project WordFinderApp.xcodeproj -scheme WordFinder -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test
 ```
 
-The scheme uses `WordFinder.storekit` for local purchases.
+The scheme uses `WordFinder.storekit` for local purchases. If `name=iPhone 17 Pro` is not found, use `-destination 'id=<udid>'`
+from `xcrun simctl list devices`.
+
+DEBUG launch argument `-wfScreen <home|daily|words|me|classic|game|gameOver|paywall|howToPlay>` opens a screen directly
+(add `-IsFirstGame '<false/>'` to skip How to play) — use it with `xcrun simctl launch` for screenshots.
 
 ## Layout
 
@@ -26,7 +31,9 @@ The scheme uses `WordFinder.storekit` for local purchases.
 | `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 2), `DatabaseBootstrap`, content sync, legacy import |
 | `WordFinder/Store` | `StoreService` (StoreKit 2) |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics` (logs only today) |
-| `WordFinder/Features` | SwiftUI screens; `Common/Theme.swift` holds colors and button styles |
+| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
+| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift`, `Components/`, `DesignSystemGallery.swift` |
+| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
 | `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database tests |
 
@@ -61,7 +68,10 @@ Challenge, My words, Me (Premium owner).
 | gold (Premium) | `#FFC857`, text on it `#1F1604`, card `#221D14` / border `#5C4A22` | Premium only, never elsewhere |
 | success | `#5BD69B`, bg `#133227` | solved words, stars |
 
-Fonts: **Unbounded** (headings, tiles, numbers) and **Manrope** (UI). Both OFL, both Cyrillic; bundle them.
+Fonts: **Unbounded** (headings, tiles, numbers) and **Manrope** (UI). Both OFL, both Cyrillic; variable fonts in
+`Resources/Fonts` with their licenses, registered at launch (`Typography.registerFonts()`).
+Screens use only `Ink.*` colors, `Font.unbounded/manrope` / `.textStyle(_:)` and the shared components — no hex in screens.
+Features from later phases keep their mockup place with a "Soon" chip (entry points) or are hidden (data we don't have).
 Radii: tiles 16, cards 20–28, buttons 16–18. Min touch target 44 pt. Icons: SF Symbols.
 
 ### Motion (the game should always feel alive)
@@ -108,7 +118,7 @@ are sequential; Phase 3 (content) runs alongside Phase 2; Phases 6–9 can run i
 | 9 | Learning mode, Me screen, iCloud sync | 2.5 |
 | 10 | Polish and growth | 2.6+ |
 
-### Phase 1: Foundations (≈1 week)
+### Phase 1: Foundations (≈1 week) — done (needs `GoogleService-Info.plist` and a real privacy URL)
 - `Theme.swift` → design tokens above; bundle Unbounded + Manrope; reusable `PrimaryButton`,
   `PremiumButton`, `Card`, `Tile`, `Chip`, `SegmentedPicker`, `BottomSheet`.
 - Root `TabView`: Play, Daily, Words, Me (Daily/Words can show "coming soon" until their phases).
@@ -262,3 +272,4 @@ custom word lists, friend duels (seeded grids). Raise the price as content grows
 - Upgrade test: App Store build → play → install new build over it; Premium, scores, progress intact.
 - StoreKit sandbox purchase, restore, refund (revocation) and Ask to Buy.
 - `en` and `uk` strings complete; screenshots updated when UI changed.
+- Before release: replace the placeholder `PaywallLinks.privacyPolicy` URL in `Features/Paywall/PaywallView.swift`.

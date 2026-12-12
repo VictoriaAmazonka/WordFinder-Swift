@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The Premium offer shown at the bottom of Settings, Best score and Game over.
-/// Now shows the price and opens the full paywall.
+/// The Premium offer card (gold card tokens, like the out-of-hints Premium card in the mockups):
+/// crown overline, message, gold "Unlock Premium · price" button, single-payment note, restore.
+/// Opens the full paywall.
 struct PremiumCard: View {
     let message: String
     let source: PaywallSource
@@ -11,53 +12,83 @@ struct PremiumCard: View {
 
     var body: some View {
         let store = app.store
-        VStack(spacing: 16) {
+        VStack(alignment: .leading, spacing: 0) {
+            Label {
+                Text(L10n.paywallTitle)
+            } icon: {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 14, weight: .bold))
+            }
+            .labelStyle(PremiumOverlineLabelStyle())
+            .textStyle(TypeStyle(family: .manrope, size: 12, weight: .heavy, tracking: 1.3, uppercase: true, relativeTo: .caption1))
+            .foregroundStyle(Ink.gold)
+            .accessibilityAddTraits(.isHeader)
+
             Text(message)
-                .normalLabel()
-                .multilineTextAlignment(.center)
+                .textStyle(.body)
+                .foregroundStyle(Ink.text)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 14)
+                .padding(.bottom, 16)
 
             Button(store.displayPrice.map(L10n.unlockPremium(price:)) ?? L10n.unlockPremium) {
                 app.feedback.tap()
                 isShowingPaywall = true
             }
-            .buttonStyle(MenuButtonStyle(color: .wfAccent, width: nil))
+            .buttonStyle(.premium)
+
+            Text(L10n.paywallCardNote)
+                .textStyle(.footnoteRegular)
+                .foregroundStyle(Ink.goldMuted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 10)
 
             RestoreButton()
+                .padding(.top, 2)
         }
-        .padding(20)
+        .padding(18)
         .frame(maxWidth: 500)
-        .background(Color.wfCard, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardBackground(.premium)
         .sheet(isPresented: $isShowingPaywall) {
             PaywallView(source: source)
         }
     }
 }
 
-/// "Restore purchase" link with its result underneath.
+/// Icon and title side by side with an 8 pt gap.
+private struct PremiumOverlineLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+/// "Restore purchase" text button with its result underneath.
 struct RestoreButton: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let store = app.store
-        VStack(spacing: 6) {
-            Button {
+        VStack(spacing: 2) {
+            Button(L10n.restorePurchase) {
                 app.feedback.tap()
                 Task { await store.restore() }
-            } label: {
-                Text(L10n.restorePurchase)
-                    .underline()
-                    .normalLabel()
             }
+            .buttonStyle(GhostButtonStyle(color: Ink.textMuted, textStyle: .calloutStrong))
             .disabled(store.isWorking)
 
             if let message = StatusMessage(store.status) {
                 Text(message.text)
-                    .font(.footnote)
-                    .foregroundStyle(message.isError ? Color.wfAccentStrong : Color.wfText)
+                    .textStyle(.footnote)
+                    .foregroundStyle(message.isError ? Ink.emberSoft : Ink.textSecondary)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 }
 

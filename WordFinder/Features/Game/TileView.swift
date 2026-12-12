@@ -1,46 +1,27 @@
 import SwiftUI
 
-/// One letter tile. Port of `CharButtonView`.
-struct TileFace: View {
-    let letter: String
-    var isChecked = false
-    var isFixed = false
-    var size: CGFloat = 48
-
-    private var color: Color {
-        if isFixed { return .wfAccentStrong }
-        if isChecked { return .wfAccent }
-        return .wfPrimary
-    }
-
-    var body: some View {
-        Text(letter)
-            .font(.system(size: size * 0.46, weight: .medium))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(color, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .animation(.easeOut(duration: 0.12), value: color)
-    }
-}
-
+/// One tappable letter tile in the Game grid (Game mockup: 60 pt, radius 16, Unbounded 22/700).
+/// The tile is sized by the grid; the visual comes from the design-system `LetterTile`.
 struct TileButton: View {
     let tile: Tile
+    let state: LetterTileState
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            TileFace(letter: tile.letter, isChecked: tile.isChecked, isFixed: tile.isFixed)
+            LetterTile(letter: tile.letter, state: state)
         }
         .buttonStyle(TilePressStyle())
-        .accessibilityLabel(tile.letter)
+        .accessibilityLabel(L10n.gameLetter(tile.letter))
         .accessibilityAddTraits(tile.isChecked ? .isSelected : [])
     }
 }
 
+/// Quick press feedback; the next tap is never blocked by it.
 private struct TilePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .wfScale(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

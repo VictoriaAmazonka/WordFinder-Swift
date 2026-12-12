@@ -1,25 +1,34 @@
 import SwiftUI
 
+/// Game screen (Game.dc.html): header with close, timer and score; timer bar; category chip and clue;
+/// answer slots; 5×5 letter grid; Clear / Hint / Skip.
 struct GameView: View {
     let mode: GameMode
 
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var engine: GameEngine?
     @State private var isAskingToExit = false
+    @State private var isExitConfirmed = false
     @State private var isShowingHowTo = false
     @State private var pulse = false
     @State private var shakes: CGFloat = 0
     @State private var isShowingPenalty = false
     @State private var isShowingNoHints = false
+    /// True while "Skip" reveals the answer, so revealed letters are not drawn as solved.
+    @State private var isRevealing = false
+    /// The tile the player tapped last; drawn in the "current" state while it stays selected.
+    @State private var lastTappedTile: UUID?
+    @State private var slotRowWidth: CGFloat = 342
 
-    private let columns = Array(repeating: GridItem(.fixed(56), spacing: 0), count: GameEngine.gridSize)
+    private static let gridMaxWidth: CGFloat = 332
 
     var body: some View {
         ZStack {
-            ScreenBackground()
+            Ink.background.ignoresSafeArea()
             if let engine {
                 content(engine)
             }
@@ -38,24 +47,20 @@ struct GameView: View {
             router.showGameOver(result)
         }
         .onDisappear { engine?.timer.stop() }
-        .popup(isPresented: isAskingToExit, onDismiss: { answerExit(false) }) {
-            VStack(spacing: 20) {
-                Text(L10n.exitGame)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Color.wfText)
-                HStack(spacing: 16) {
-                    Button(L10n.yes) { answerExit(true) }
-                        .buttonStyle(MenuButtonStyle(width: 120))
-                    Button(L10n.no) { answerExit(false) }
-                        .buttonStyle(MenuButtonStyle(color: .wfAccent, width: 120))
-                }
-            }
+        .wfSheet(isPresented: $isAskingToExit, onDismiss: finishExitPrompt) {
+            ExitGameSheet(
+                onKeepPlaying: {
+                    app.feedback.tap()
+                    isAskingToExit = false
+                },
+                onEnd: {
+                    app.feedback.tap()
+                    isExitConfirmed = true
+                    isAskingToExit = false
+                })
         }
-        .popup(isPresented: isShowingHowTo) {
-            HowToPlayView {
-                isShowingHowTo = false
-                engine?.timer.resume(.dialog)
-            }
+        .wfSheet(isPresented: $isShowingHowTo, onDismiss: { engine?.timer.resume(.dialog) }) {
+            HowToPlayView { isShowingHowTo = false }
         }
     }
 
@@ -64,107 +69,37 @@ struct GameView: View {
     @ViewBuilder
     private func content(_ engine: GameEngine) -> some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top) {
-                stat(L10n.answers, value: "\(engine.score)")
-                    .scaleEffect(pulse ? 1.15 : 1)
-                    .frame(maxWidth: .infinity)
-                VStack(spacing: 2) {
-                    stat(L10n.timeLeft, value: engine.mode.isFreeplay ? "--:--" : Self.format(engine.secondsLeft))
-                    Text(L10n.penalty(engine.hintPenaltySeconds))
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(Color.wfAccentStrong)
-                        .opacity(isShowingPenalty ? 1 : 0)
-                        .accessibilityHidden(!isShowingPenalty)
-                }
-                .frame(maxWidth: .infinity)
+            header(engine)
+
+            if !engine.mode.isFreeplay, let total = engine.mode.seconds, total > 0 {
+                ProgressTrack(value: Double(engine.secondsLeft) / Double(total),
+                              track: Ink.surfaceRaised, height: 6, animation: Motion.timerBar)
+                    .padding(.top, 12)
+                    .accessibilityHidden(true)
             }
-            .padding(.top, 10)
 
-            Spacer(minLength: 12)
+            clue(engine)
+                .padding(.top, 22)
 
-            VStack(spacing: 6) {
-                Text(engine.guessWord.category?.name ?? " ")
-                    .font(.system(size: 18))
-                    .foregroundStyle(Color.wfText.opacity(0.8))
-                Text(engine.guessWord.description)
-                    .font(.system(size: 18))
-                    .foregroundStyle(Color.wfText)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: 75)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 15)
-            .animation(.easeInOut(duration: 0.2), value: engine.guessWord.id)
+            answerRow(engine)
+                .padding(.top, 22)
 
-            Spacer(minLength: 12)
+            grid(engine)
+                .padding(.top, 22)
 
-            VStack(spacing: 10) {
-                HStack(spacing: 0) {
-                    iconButton("eraser", label: L10n.clearWord) {
-                        app.feedback.tap()
-                        Task { await engine.clearAnswer() }
-                    }
-                    Text(engine.userWord)
-                        .font(.system(size: 22, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(Color.wfText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .frame(width: 280)
-                        .scaleEffect(pulse ? 1.15 : 1)
-                        .modifier(ShakeEffect(shakes: shakes))
-                    iconButton("delete.left", label: L10n.deleteLetter) {
-                        app.feedback.tap()
-                        engine.removeLastLetter()
-                    }
-                }
+            controls(engine)
+                .padding(.top, 18)
 
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(Array(engine.tiles.enumerated()), id: \.element.id) { index, tile in
-                        TileButton(tile: tile) {
-                            app.feedback.tap()
-                            Task { await engine.tapTile(at: index) }
-                        }
-                        .transition(.scale(scale: 0.6).combined(with: .opacity))
-                    }
-                }
-                .frame(width: 280)
-                .animation(.spring(duration: 0.3), value: engine.guessWord.id)
+            Text(L10n.gameHelper)
+                .textStyle(.footnoteRegular)
+                .foregroundStyle(Ink.textSubtle)
+                .multilineTextAlignment(.center)
+                .padding(.top, 12)
 
-                HStack(spacing: 20) {
-                    Button(L10n.hint(engine.hintsLeft)) {
-                        app.feedback.tap()
-                        Task { await engine.hint() }
-                    }
-                    .buttonStyle(MenuButtonStyle(width: 125))
-
-                    Button(L10n.next) {
-                        app.feedback.tap()
-                        Task { await engine.skipWord() }
-                    }
-                    .buttonStyle(MenuButtonStyle(color: .wfAccent, width: 125))
-                }
-                .padding(.top, 20)
-            }
-            .padding(.bottom, 25)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, Ink.Space.screenFocused)
         .frame(maxWidth: 500)
-        .overlay(alignment: .topLeading) {
-            BackButton { askToExit() }
-                .padding(.leading, 6)
-                .padding(.top, 4)
-        }
-        .overlay(alignment: .bottom) {
-            if isShowingNoHints {
-                Text(L10n.noHintsLeft)
-                    .font(.subheadline)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.bottom, 4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
         .simultaneousGesture(
             DragGesture(minimumDistance: 30).onEnded { value in
                 // Swipe left removes the last letter, as in the MAUI app.
@@ -176,31 +111,195 @@ struct GameView: View {
         )
     }
 
-    private func stat(_ title: String, value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(title).font(.system(size: 18, weight: .medium))
-            Text(value).font(.system(size: 20, weight: .medium)).monospacedDigit()
+    private func header(_ engine: GameEngine) -> some View {
+        HStack(spacing: 0) {
+            IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.gameLeave, iconWeight: .bold) {
+                askToExit()
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 8) {
+                if engine.mode.isFreeplay {
+                    Image(systemName: "infinity")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Ink.ember)
+                        .accessibilityHidden(true)
+                    Text(L10n.freeplay)
+                        .textStyle(.cardTitle)
+                        .foregroundStyle(Ink.text)
+                        .lineLimit(1)
+                } else {
+                    Image(systemName: "timer")
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(Ink.ember)
+                        .accessibilityHidden(true)
+                    Text(Self.format(engine.secondsLeft))
+                        .textStyle(.timer)
+                        .monospacedDigit()
+                        .foregroundStyle(Ink.text)
+                        .accessibilityLabel(L10n.gameTimeLeft(Self.format(engine.secondsLeft)))
+                    if isShowingPenalty {
+                        Chip(L10n.gamePenalty(engine.hintPenaltySeconds), style: .penalty)
+                            .wfTransition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+            }
+            Spacer(minLength: 8)
+            Chip("\(engine.score)", systemImage: "star.fill", style: .score)
+                .frame(minWidth: Ink.Size.minTouch)
+                .wfScale(pulse ? 1.15 : 1)
+                .contentTransition(.numericText())
+                .accessibilityLabel(L10n.gameWordsFound(engine.score))
         }
-        .foregroundStyle(Color.wfText)
-        .accessibilityElement(children: .combine)
+        .frame(height: 44)
     }
 
-    private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Color.wfPrimary)
-                .frame(width: 40, height: 40)
-                .contentShape(Rectangle())
+    private func clue(_ engine: GameEngine) -> some View {
+        VStack(spacing: 14) {
+            if let category = engine.guessWord.category {
+                Chip("\(category.name) · \(L10n.gameComplexity(engine.guessWord.complexity))", style: .category)
+            }
+            Text(engine.guessWord.description)
+                .textStyle(.clue)
+                .foregroundStyle(Ink.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 8)
         }
-        .accessibilityLabel(label)
+        .frame(maxWidth: .infinity)
+        .animation(.easeInOut(duration: Motion.fadeDuration), value: engine.guessWord.id)
+    }
+
+    private func answerRow(_ engine: GameEngine) -> some View {
+        let count = engine.guessWord.word.count
+        let solved = isSolved(engine)
+        let needed = CGFloat(count) * Ink.Size.slotWidth + CGFloat(max(count - 1, 0)) * Ink.Space.slotGap
+        let scale = needed > 0 ? min(1, slotRowWidth / needed) : 1
+        return HStack(spacing: Ink.Space.slotGap) {
+            ForEach(0..<count, id: \.self) { position in
+                let letter = letter(at: position, engine)
+                AnswerSlot(letter: letter, state: letter.isEmpty ? .empty : (solved ? .solved : .filled))
+            }
+        }
+        .fixedSize()
+        .scaleEffect(scale)
+        .frame(height: Ink.Size.slotHeight * scale)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotRowWidth = $0 }
+        .wfScale(pulse ? 1.08 : 1)
+        .shake(shakes)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.gameAnswer(answerText(engine)))
+        .accessibilityAction(named: L10n.deleteLetter) { engine.removeLastLetter() }
+        .accessibilityAction(named: L10n.clearWord) { Task { await engine.clearAnswer() } }
+    }
+
+    /// The grid sits in its own container so a path-line overlay (Phase 2) can be layered on top.
+    private func grid(_ engine: GameEngine) -> some View {
+        let size = GameEngine.gridSize
+        let solved = isSolved(engine)
+        return ZStack {
+            VStack(spacing: Ink.Space.tileGap) {
+                ForEach(0..<size, id: \.self) { row in
+                    HStack(spacing: Ink.Space.tileGap) {
+                        ForEach(0..<size, id: \.self) { column in
+                            let index = row * size + column
+                            if engine.tiles.indices.contains(index) {
+                                let tile = engine.tiles[index]
+                                TileButton(tile: tile, state: tileState(tile, solved: solved)) {
+                                    tap(index, engine)
+                                }
+                                .id(tile.id)
+                                .wfTransition(.scale(scale: 0.6).combined(with: .opacity))
+                            }
+                        }
+                    }
+                }
+            }
+            .animation(.spring(duration: 0.3), value: engine.guessWord.id)
+        }
+        .frame(maxWidth: Self.gridMaxWidth)
+        .overlay(alignment: .bottom) {
+            if isShowingNoHints {
+                Chip(L10n.noHintsLeft, systemImage: "lightbulb.slash", style: Self.noHintsToast)
+                    .padding(.bottom, 8)
+                    .wfTransition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+    }
+
+    private func controls(_ engine: GameEngine) -> some View {
+        HStack(spacing: 10) {
+            IconCircleButton(systemImage: "arrow.uturn.backward", accessibilityLabel: L10n.clearWord,
+                             size: 56, iconSize: 22, shape: .rounded(Ink.Radius.buttonLarge)) {
+                app.feedback.tap()
+                Task { await engine.clearAnswer() }
+            }
+
+            Button {
+                app.feedback.tap()
+                Task { await engine.hint() }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(L10n.gameHint)
+                    Chip("\(engine.hintsLeft)", style: .count)
+                }
+            }
+            .buttonStyle(.hint)
+            .accessibilityValue(L10n.gameHintsLeft(engine.hintsLeft))
+
+            Button(L10n.gameSkip) {
+                app.feedback.tap()
+                Task {
+                    isRevealing = true
+                    await engine.skipWord()
+                    isRevealing = false
+                }
+            }
+            .buttonStyle(.outline(trailingSystemImage: "chevron.forward.2"))
+        }
+    }
+
+    // MARK: - Derived state
+
+    private func isSolved(_ engine: GameEngine) -> Bool {
+        engine.isAnswerCorrect && !isRevealing
+    }
+
+    private func tileState(_ tile: Tile, solved: Bool) -> LetterTileState {
+        guard tile.isChecked else { return .idle }
+        if solved { return .solved }
+        if tile.isFixed { return .hint }
+        return tile.id == lastTappedTile ? .current : .selected
+    }
+
+    private func letter(at position: Int, _ engine: GameEngine) -> String {
+        guard engine.slots.indices.contains(position), let index = engine.slots[position],
+              engine.tiles.indices.contains(index) else { return "" }
+        return engine.tiles[index].letter
+    }
+
+    private func answerText(_ engine: GameEngine) -> String {
+        let letters = engine.slots.compactMap { $0.map { engine.tiles[$0].letter } }.joined()
+        return letters.isEmpty ? L10n.gameAnswerEmpty : letters
     }
 
     static func format(_ seconds: Int) -> String {
         String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
+    private static let noHintsToast = ChipStyle(
+        foreground: Ink.teal, background: Ink.tealBackground,
+        textStyle: .calloutStrong, horizontalPadding: 16, verticalPadding: 10, radius: Ink.Radius.row)
+
     // MARK: - Behaviour
+
+    private func tap(_ index: Int, _ engine: GameEngine) {
+        let tile = engine.tiles[index]
+        app.feedback.tap()
+        lastTappedTile = tile.isChecked ? nil : tile.id
+        Task { await engine.tapTile(at: index) }
+    }
 
     private func startIfNeeded() async {
         guard engine == nil, let repository = app.repository else { return }
@@ -225,13 +324,14 @@ struct GameView: View {
         guard let engine, !engine.isBusy else { return }
         app.feedback.tap()
         engine.timer.pause(.dialog)
+        isExitConfirmed = false
         isAskingToExit = true
     }
 
-    private func answerExit(_ exit: Bool) {
-        app.feedback.tap()
-        isAskingToExit = false
-        if exit {
+    /// Runs once the exit sheet is gone (button or swipe down).
+    private func finishExitPrompt() {
+        if isExitConfirmed {
+            isExitConfirmed = false
             Task { await engine?.endGame() }
         } else {
             engine?.timer.resume(.dialog)
@@ -242,18 +342,18 @@ struct GameView: View {
         switch event {
         case .correctWord, .answerRevealed:
             if event == .correctWord { app.feedback.success() }
-            withAnimation(.easeOut(duration: 0.12)) { pulse = true }
+            withWFAnimation(.easeOut(duration: 0.12), reduceMotion: reduceMotion) { pulse = true }
             try? await Task.sleep(for: .milliseconds(120))
-            withAnimation(.easeIn(duration: 0.12)) { pulse = false }
+            withWFAnimation(.easeIn(duration: 0.12), reduceMotion: reduceMotion) { pulse = false }
             try? await Task.sleep(for: .milliseconds(120))
         case .wrongWord:
             app.feedback.fail()
-            withAnimation(.linear(duration: 0.4)) { shakes += 1 }
+            withAnimation(Motion.shake) { shakes += 1 }
         case .penalty:
             Task {
-                withAnimation(.easeOut(duration: 0.25)) { isShowingPenalty = true }
+                withWFAnimation(Motion.penaltyChip, reduceMotion: reduceMotion) { isShowingPenalty = true }
                 try? await Task.sleep(for: .seconds(1.25))
-                withAnimation(.easeIn(duration: 0.25)) { isShowingPenalty = false }
+                withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { isShowingPenalty = false }
             }
         case .letterAutoToggled:
             app.feedback.haptic()
@@ -261,23 +361,38 @@ struct GameView: View {
             app.analytics.track(.hintsExhausted(isPro: app.store.isPro))
             app.feedback.fail()
             Task {
-                withAnimation { isShowingNoHints = true }
+                withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { isShowingNoHints = true }
                 try? await Task.sleep(for: .seconds(2))
-                withAnimation { isShowingNoHints = false }
+                withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { isShowingNoHints = false }
             }
         }
     }
 }
 
-/// Horizontal shake for a wrong answer (MAUI `AnimateShake`).
-private struct ShakeEffect: GeometryEffect {
-    var shakes: CGFloat
-    var animatableData: CGFloat {
-        get { shakes }
-        set { shakes = newValue }
-    }
+/// "Exit game?" confirmation as a design-system bottom sheet.
+private struct ExitGameSheet: View {
+    let onKeepPlaying: () -> Void
+    let onEnd: () -> Void
 
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: 10 * sin(shakes * .pi * 6), y: 0))
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.exitGame)
+                .textStyle(.title)
+                .foregroundStyle(Ink.text)
+                .accessibilityAddTraits(.isHeader)
+            Text(L10n.gameExitMessage)
+                .textStyle(.callout)
+                .foregroundStyle(Ink.textMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+            Button(L10n.gameExitKeepPlaying, action: onKeepPlaying)
+                .buttonStyle(.primary)
+                .padding(.top, 22)
+            Button(L10n.gameExitEnd, action: onEnd)
+                .buttonStyle(.secondary)
+                .padding(.top, 12)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 8)
     }
 }
