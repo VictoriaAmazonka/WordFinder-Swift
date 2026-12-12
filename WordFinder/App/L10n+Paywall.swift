@@ -21,6 +21,8 @@ extension L10n {
     static var paywallRowWords: String { String(localized: "Paywall.RowWords", defaultValue: "Words per language") }
     static var paywallRowHints: String { String(localized: "Paywall.RowHints", defaultValue: "Hints") }
     static var paywallRowHintsPerWord: String { String(localized: "Paywall.RowHintsPerWord", defaultValue: "Hints per word") }
+    static var paywallRowCategories: String { String(localized: "Paywall.RowCategories", defaultValue: "Categories") }
+    static var paywallRowNoAds: String { String(localized: "Paywall.RowNoAds", defaultValue: "No ads") }
     static var paywallRowHardModes: String { String(localized: "Paywall.RowHardModes", defaultValue: "Hard mode, 4×4 & 6×6") }
     static var paywallRowDailyArchive: String { String(localized: "Paywall.RowDailyArchive", defaultValue: "Daily archive, themes") }
     static var paywallRowFuture: String { String(localized: "Paywall.RowFuture", defaultValue: "Future words & languages") }

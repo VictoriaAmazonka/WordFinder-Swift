@@ -81,12 +81,35 @@ enum GameMode: Hashable, Sendable {
     var isFreeplay: Bool { self == .freeplay }
 }
 
+/// One word of a round, for Game over ("Words this round") and sharing.
+struct RoundWord: Hashable, Sendable {
+    let word: String
+    /// Hints spent on this word (penalty-free hints in freeplay count too).
+    let hintsUsed: Int
+    /// False when the player skipped the word or the game ended on it.
+    let isSolved: Bool
+
+    /// Stars per word: 0 hints = 3★, 1 hint = 2★, 2 or more = 1★. Unsolved words get 0.
+    var stars: Int { isSolved ? Self.stars(forHints: hintsUsed) : 0 }
+
+    static func stars(forHints hints: Int) -> Int { max(1, 3 - max(0, hints)) }
+}
+
 struct GameResult: Hashable, Sendable {
     let score: Int
     let mode: GameMode
     /// Best score for this mode *before* this game was saved (MAUI bug #4 read it after saving).
     let previousBest: Int?
+    /// Words shown this round, in order (solved and skipped).
+    var words: [RoundWord] = []
+    /// Seconds actually played (timed: mode length minus time left; freeplay: wall time without pauses).
+    var elapsedSeconds: Int = 0
 
     var bestScore: Int { max(previousBest ?? 0, score) }
     var isRecord: Bool { score > 0 && score > (previousBest ?? 0) }
+    var hintsUsed: Int { words.reduce(0) { $0 + $1.hintsUsed } }
+    /// Solved words with no hint (★★★).
+    var noHintWords: Int { words.filter { $0.isSolved && $0.hintsUsed == 0 }.count }
+    /// Average seconds per solved word; `nil` before the first one.
+    var averageSecondsPerWord: Int? { score > 0 ? elapsedSeconds / score : nil }
 }

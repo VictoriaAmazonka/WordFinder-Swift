@@ -8,8 +8,10 @@ enum Motion {
     // MARK: Durations (seconds)
     /// Upper bound for any animation in the game loop.
     static let maxDuration: Double = 0.6
-    /// Delay between tiles when a new word's tiles drop in.
+    /// Delay between tiles of one row when a new word's tiles drop in.
     static let newWordStagger: Double = 0.025
+    /// Delay between rows when a new word's tiles drop in (rows land one after another).
+    static let newWordRowStagger: Double = 0.05
     /// New word tiles / clue spring duration.
     static let newWordDuration: Double = 0.35
     /// Path line draw between selected tiles.
@@ -20,6 +22,18 @@ enum Motion {
     static let skipDuration: Double = 0.3
     /// Delay between tiles when they flip green after a correct word.
     static let correctWaveStagger: Double = 0.04
+    /// How long the solved board stays on screen before the next word drops in (any touch ends it early).
+    static let correctHold: Double = 0.55
+    /// How long the "WORD · +1 word ★★★" banner replaces the controls (tap ends it early).
+    static let solvedBannerDuration: Double = 1.1
+    /// How long the "−5 s" chip stays next to the timer.
+    static let penaltyChipVisible: Double = 1.0
+    /// Small toasts over the grid ("No hints for this word", skipped answer).
+    static let toastDuration: Double = 1.6
+    /// The timer turns ember and pulses in the last seconds.
+    static let timerWarningSeconds = 10
+    /// Tick haptic in the last seconds.
+    static let timerTickSeconds = 5
     /// Fade used instead of movement when Reduce Motion is on.
     static let fadeDuration: Double = 0.2
 
@@ -42,8 +56,10 @@ enum Motion {
     static let correct = Animation.spring(duration: 0.4, bounce: 0.45)
     /// Wrong word shake (drive `ShakeEffect.shakes` from 0 to 1 with this).
     static let shake = Animation.linear(duration: 0.4)
-    /// Hint glow pulse (repeat 2×).
-    static let hintPulse = Animation.easeInOut(duration: 0.3).repeatCount(4, autoreverses: true)
+    /// Hint glow pulse (2 pulses, see `glowPulse`).
+    static let hintPulse = Animation.easeInOut(duration: 0.15)
+    /// Correct banner and toasts appearing/disappearing.
+    static let banner = Animation.spring(duration: 0.3, bounce: 0.2)
     /// "−5 s" chip slide up and fade.
     static let penaltyChip = Animation.easeOut(duration: 0.5)
     /// Timer bar shrinking each tick.
@@ -59,9 +75,10 @@ enum Motion {
     /// Fade used as the Reduce Motion fallback.
     static let fade = Animation.easeInOut(duration: fadeDuration)
 
-    /// Stagger delay for the tile at `index` (row-major, so rows drop in one after another).
-    static func newWordDelay(index: Int) -> Double {
-        Double(index) * newWordStagger
+    /// Stagger delay for the tile at `index` of a `size`×`size` grid: rows drop in one after another,
+    /// tiles within a row 25 ms apart. The last tile starts at 0.3 s, so the whole drop ends by ≈ 0.6 s.
+    static func newWordDelay(index: Int, size: Int = 5) -> Double {
+        Double(index / size) * newWordRowStagger + Double(index % size) * newWordStagger
     }
 
     /// Delay for the step `index` of the correct-word wave (tiles turn green in path order).
@@ -101,6 +118,47 @@ extension View {
     /// Scale effect that is ignored when Reduce Motion is on (movement/scale is replaced by no motion).
     func wfScale(_ scale: CGFloat, anchor: UnitPoint = .center) -> some View {
         modifier(ReduceMotionScale(scale: scale, anchor: anchor))
+    }
+
+    /// Tap/swipe: scale 1.0 → 1.08 → 1.0 each time `trigger` changes (no motion with Reduce Motion).
+    func tilePop<T: Equatable>(trigger: T) -> some View {
+        modifier(KeyframeScale(trigger: trigger, peak: Motion.tilePopScale, up: 0.08, down: 0.14))
+    }
+
+    /// Undo / clear: the tile shrinks back (1.0 → 0.86 → 1.0, 0.2 s) when `trigger` changes.
+    func tileShrink<T: Equatable>(trigger: T) -> some View {
+        modifier(KeyframeScale(trigger: trigger, peak: 0.86, up: 0.08, down: 0.12))
+    }
+
+    /// Correct word: the answer row bounces once when `trigger` changes.
+    func wordBounce<T: Equatable>(trigger: T) -> some View {
+        modifier(KeyframeScale(trigger: trigger, peak: 1.08, up: 0.12, down: 0.22))
+    }
+
+    /// Timer in the last seconds: a short pulse when `trigger` changes.
+    func timerPulse<T: Equatable>(trigger: T) -> some View {
+        modifier(KeyframeScale(trigger: trigger, peak: 1.12, up: 0.1, down: 0.2))
+    }
+
+    /// New word: drops in from above after `delay` (Reduce Motion: fades in).
+    func dropIn(delay: Double, enabled: Bool = true) -> some View {
+        modifier(DropInModifier(delay: delay, enabled: enabled))
+    }
+
+    /// Correct word: the tile flips (horizontal squash) after `delay` once `isOn` becomes true.
+    /// Pair with a color change delayed by the same amount. No motion with Reduce Motion.
+    func flipWave(isOn: Bool, delay: Double) -> some View {
+        modifier(FlipWaveModifier(isOn: isOn, delay: delay))
+    }
+
+    /// Hint: a teal glow pulses twice when `trigger` changes (Reduce Motion: one soft glow).
+    func glowPulse<T: Equatable>(trigger: T, color: Color, cornerRadius: CGFloat) -> some View {
+        modifier(GlowPulseModifier(trigger: trigger, color: color, cornerRadius: cornerRadius))
+    }
+
+    /// Wrong word: the tile flashes briefly when `trigger` changes (light only, no movement).
+    func flash<T: Equatable>(trigger: T, cornerRadius: CGFloat) -> some View {
+        modifier(FlashModifier(trigger: trigger, cornerRadius: cornerRadius))
     }
 
     /// Horizontal shake for a wrong answer; when Reduce Motion is on the row briefly dims instead.
@@ -177,6 +235,132 @@ private struct ShakeModifier: ViewModifier {
         } else {
             content.modifier(ShakeEffect(shakes: trigger))
         }
+    }
+}
+
+/// Scale keyframes: 1 → `peak` → 1 whenever `trigger` changes. Nothing when Reduce Motion is on.
+private struct KeyframeScale<T: Equatable>: ViewModifier {
+    let trigger: T
+    let peak: CGFloat
+    let up: Double
+    let down: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.keyframeAnimator(initialValue: CGFloat(1), trigger: trigger) { view, scale in
+                view.scaleEffect(scale)
+            } keyframes: { _ in
+                CubicKeyframe(peak, duration: up)
+                SpringKeyframe(1, duration: down, spring: .snappy)
+            }
+        }
+    }
+}
+
+private struct DropInModifier: ViewModifier {
+    let delay: Double
+    let enabled: Bool
+    @State private var isIn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isIn || !enabled ? 1 : 0)
+            .offset(y: isIn || !enabled || reduceMotion ? 0 : -28)
+            .onAppear {
+                guard enabled, !isIn else { return }
+                let animation = reduceMotion ? Motion.fade.delay(delay / 2) : Motion.newWord.delay(delay)
+                withAnimation(animation) { isIn = true }
+            }
+    }
+}
+
+private struct FlipWaveModifier: ViewModifier {
+    let isOn: Bool
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content
+        } else {
+            content.keyframeAnimator(initialValue: CGFloat(1), trigger: isOn) { view, xScale in
+                view.scaleEffect(x: xScale, y: 1)
+            } keyframes: { _ in
+                // Turning green flips; leaving the solved state does nothing (peak 1).
+                let peak: CGFloat = isOn ? 0.15 : 1
+                LinearKeyframe(CGFloat(1), duration: max(delay, 0.001))
+                CubicKeyframe(peak, duration: 0.09)
+                SpringKeyframe(CGFloat(1), duration: 0.16, spring: .snappy)
+            }
+        }
+    }
+}
+
+private struct GlowPulseModifier<T: Equatable>: ViewModifier {
+    let trigger: T
+    let color: Color
+    let cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, glow in
+            view
+                .background {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(color.opacity(0.55 * glow))
+                        .blur(radius: 10)
+                        .scaleEffect(1 + 0.12 * glow)
+                }
+        } keyframes: { _ in
+            // Two pulses, 0.6 s in all; Reduce Motion: one soft glow (the second pulse stays dark).
+            CubicKeyframe(reduceMotion ? 0.6 : 1.0, duration: 0.15)
+            CubicKeyframe(reduceMotion ? 0.4 : 0.15, duration: 0.15)
+            CubicKeyframe(reduceMotion ? 0.2 : 1.0, duration: 0.15)
+            CubicKeyframe(0.0, duration: 0.15)
+        }
+    }
+}
+
+private struct FlashModifier<T: Equatable>: ViewModifier {
+    let trigger: T
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, amount in
+            view.overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Ink.text.opacity(0.45 * amount))
+                    .allowsHitTesting(false)
+            }
+        } keyframes: { _ in
+            LinearKeyframe(1, duration: 0.07)
+            LinearKeyframe(0, duration: 0.2)
+        }
+    }
+}
+
+/// "+1" that floats up and fades (Reduce Motion: fades in place). Insert it to play it once.
+struct FloatUpLabel: View {
+    let text: String
+    var color: Color = Ink.success
+    @State private var isUp = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(text)
+            .textStyle(.scoreChip)
+            .foregroundStyle(color)
+            .offset(y: isUp && !reduceMotion ? -26 : 0)
+            .opacity(isUp ? 0 : 1)
+            .onAppear {
+                withAnimation(.easeOut(duration: Motion.maxDuration)) { isUp = true }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

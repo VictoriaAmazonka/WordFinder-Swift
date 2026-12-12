@@ -26,9 +26,25 @@ struct AnalyticsTests {
     }
 
     @Test func paywallSourceIsAString() {
-        let event = AnalyticsEvent.paywallShown(source: .bestScore)
+        let event = AnalyticsEvent.paywallShown(source: .newBest)
         #expect(event.firebaseParameters == ["source": .string("best_score")])
         #expect(event.firebaseParameters["source"]?.firebaseValue as? String == "best_score")
+    }
+
+    @Test func paywallSourceRawValuesAreStable() {
+        // Raw values are the `source` parameter in Analytics: never rename them.
+        let expected: [PaywallSource: String] = [
+            .settings: "settings", .newBest: "best_score", .gameOver: "game_over", .noWordsLeft: "no_words_left",
+            .outOfHints: "out_of_hints", .freeWords50: "free_words_50", .freeWords80: "free_words_80",
+            .freeWords100: "free_words_100", .lockedCategory: "locked_category",
+            .lockedDifficulty: "locked_difficulty", .softSession: "soft_session", .home: "home", .me: "me",
+        ]
+        #expect(Set(PaywallSource.allCases) == Set(expected.keys))
+        for source in PaywallSource.allCases {
+            #expect(source.rawValue == expected[source])
+            #expect(AnalyticsEvent.paywallShown(source: source).firebaseParameters == ["source": .string(source.rawValue)])
+            #expect(AnalyticsEvent.purchaseStarted(source: source).parameters == ["source": source.rawValue])
+        }
     }
 
     @Test func purchaseFailedReasonIsTruncatedTo100Chars() {

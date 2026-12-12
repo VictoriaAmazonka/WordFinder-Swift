@@ -53,7 +53,7 @@ struct BottomSheetContainer<Content: View>: View {
             bottomInset = inset
         }
         .foregroundStyle(Ink.text)
-        .presentationDetents([.height(contentHeight + bottomInset)])
+        .presentationDetents([.height(contentHeight)])
         .presentationDragIndicator(.hidden)
         .presentationCornerRadius(Ink.Radius.sheet)
         .presentationBackground(Ink.surface)

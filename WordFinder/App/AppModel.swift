@@ -10,6 +10,7 @@ final class AppModel {
     let store: StoreService
     let feedback: FeedbackService
     let auth = AuthService()
+    let paywallTriggers: PaywallTriggers
     let repository: GameRepository?
     let startupError: String?
 
@@ -32,6 +33,14 @@ final class AppModel {
             repository = nil
             startupError = String(describing: error)
         }
+        let store = self.store
+        let repository = self.repository
+        paywallTriggers = PaywallTriggers(
+            defaults: defaults,
+            isPro: { store.isPro },
+            freeWordProgress: {
+                repository.map { ($0.countAnswered(includePro: false), $0.countWords(includePro: false)) }
+            })
         analytics.track(.appLaunched(isPro: store.isPro))
 
         // Anonymous sign-in runs in the background; startup never waits for it.

@@ -32,6 +32,7 @@ final class FakeData: GameDataSource {
 struct GameEngineTests {
     let data: FakeData
     let engine: GameEngine
+    let defaults: UserDefaults
     var events: [GameEvent] { recorder.events }
     private let recorder = Recorder()
 
@@ -39,15 +40,13 @@ struct GameEngineTests {
 
     init() {
         data = FakeData(["level", "beat", "song"])
-        let defaults = UserDefaults(suiteName: "GameEngineTests-\(UUID().uuidString)")!
+        defaults = UserDefaults(suiteName: "GameEngineTests-\(UUID().uuidString)")!
         var seed: UInt64 = 0
         engine = GameEngine(
             data: data,
             hints: HintPolicy(defaults: defaults, isPro: { false }),
             timer: GameTimer(tickInterval: .seconds(3600)),
             isPro: { false },
-            stepDelay: .zero,
-            revealPause: .zero,
             makeBoard: { target, noise, language in
                 seed += 1
                 return WordFitter.makeBoard(target: target, noise: noise, language: language, rng: SplitMix64(seed: seed))
@@ -57,100 +56,248 @@ struct GameEngineTests {
     }
 
     /// Tile indices of the target word, in order.
-    private func answerTiles() -> [Int] {
-        engine.tiles.indices.filter { engine.tiles[$0].isMain }.sorted { engine.tiles[$0].letterIndex < engine.tiles[$1].letterIndex }
+    private func answerTiles() -> [Int] { engine.answerPath }
+
+    private var outcomes: [WordOutcome] {
+        events.compactMap {
+            switch $0 {
+            case .correctWord(let outcome), .wordSkipped(let outcome): outcome
+            default: nil
+            }
+        }
     }
 
-    @Test func spellingTheWordScoresAndMovesOn() async {
-        await engine.start(mode: .timed(minutes: 2))
+    // MARK: Basics
+
+    @Test func spellingTheWordScoresAndMovesOn() {
+        engine.start(mode: .timed(minutes: 2))
         #expect(engine.guessWord.word == "level")
         #expect(engine.userWord == "_____")
         #expect(data.played.contains(1))
+        let path = answerTiles()
 
-        for index in answerTiles() { await engine.tapTile(at: index) }
+        for index in path { engine.tapTile(at: index) }
 
         #expect(engine.score == 1)
         #expect(data.answered == [1])
-        #expect(events.contains(.correctWord))
+        let outcome = try! #require(outcomes.first)
+        #expect(outcome.isSolved && outcome.word == "level" && outcome.stars == 3 && outcome.path == path)
+        #expect(outcome.letters.count == 25)
         #expect(engine.guessWord.word == "beat")
         #expect(engine.slots.isEmpty)
+        #expect(engine.wordSerial == 2)
         engine.timer.stop()
     }
 
-    @Test func aFullWrongAnswerIsReported() async {
-        await engine.start(mode: .freeplay)
+    @Test func actionsAreNeverBlocked() {
+        engine.start(mode: .freeplay)
+        for index in answerTiles() { engine.tapTile(at: index) }
+        // The next word is playable at once: no busy state, no waiting for animations.
+        engine.tapTile(at: answerTiles()[0])
+        #expect(engine.userWord == "B___")
+        engine.skipWord()
+        #expect(engine.guessWord.word == "song")
+        engine.hint()
+        #expect(engine.hintedTile != nil)
+    }
+
+    @Test func aFullWrongAnswerIsReported() {
+        engine.start(mode: .freeplay)
         let wrong = engine.tiles.indices.filter { !engine.tiles[$0].isMain }.prefix(5)
-        for index in wrong { await engine.tapTile(at: index) }
+        for index in wrong { engine.tapTile(at: index) }
         #expect(engine.score == 0)
         #expect(events.last == .wrongWord)
     }
 
-    @Test func tappingASelectedTileLeavesAGapThatIsFilledFirst() async {
-        await engine.start(mode: .freeplay)
+    @Test func tappingASelectedTileLeavesAGapThatIsFilledFirst() {
+        engine.start(mode: .freeplay)
         let tiles = answerTiles()
-        await engine.tapTile(at: tiles[0])
-        await engine.tapTile(at: tiles[1])
-        await engine.tapTile(at: tiles[0])
+        engine.tapTile(at: tiles[0])
+        engine.tapTile(at: tiles[1])
+        engine.tapTile(at: tiles[0])
         #expect(engine.userWord == "_E___")
-        await engine.tapTile(at: tiles[0])
+        engine.tapTile(at: tiles[0])
         #expect(engine.userWord == "LE___")
         engine.removeLastLetter()
         #expect(engine.userWord == "L____")
+        engine.clearAnswer()
+        #expect(engine.userWord == "_____")
+        #expect(engine.tiles.allSatisfy { !$0.isChecked })
     }
 
-    @Test func hintsSolveWordsWithRepeatedLetters() async {
-        // "level" repeats L and E; the MAUI hint could place the wrong copy and get stuck.
-        await engine.start(mode: .freeplay)
-        let tiles = answerTiles()
-        await engine.tapTile(at: tiles[4]) // second L in first place: right letter, other tile
-        await engine.hint()
-        await engine.hint()
-        #expect(engine.userWord.hasPrefix("LEV"))
-        #expect(engine.slots.prefix(3).allSatisfy { $0.map { engine.tiles[$0].isFixed } == true })
-        await engine.hint()
-        #expect(engine.userWord == "LEVE_")
-        await engine.hint()
-        #expect(events.contains(.hintsExhausted))
-        // The one tile left is the first L; tapping it completes the word.
-        await engine.tapTile(at: tiles[0])
+    // MARK: Swipe
+
+    @Test func adjacencyIsEightNeighbour() {
+        #expect(GameEngine.areAdjacent(12, 6) && GameEngine.areAdjacent(12, 7) && GameEngine.areAdjacent(12, 18))
+        #expect(GameEngine.areAdjacent(0, 1) && GameEngine.areAdjacent(0, 5) && GameEngine.areAdjacent(0, 6))
+        #expect(!GameEngine.areAdjacent(4, 5)) // row wrap
+        #expect(!GameEngine.areAdjacent(0, 2) && !GameEngine.areAdjacent(0, 10) && !GameEngine.areAdjacent(3, 3))
+        #expect(!GameEngine.areAdjacent(24, 25))
+    }
+
+    @Test func swipingTheAnswerPathSolvesTheWord() {
+        engine.start(mode: .freeplay)
+        let path = answerTiles()
+        engine.selectPath(path)
         #expect(engine.score == 1)
+        #expect(outcomes.first?.path == path)
         #expect(engine.guessWord.word == "beat")
     }
 
-    @Test func hintRemovesWrongLettersAndAppliesPenaltyInTimedGames() async {
-        await engine.start(mode: .timed(minutes: 2))
-        let wrong = engine.tiles.indices.first { !engine.tiles[$0].isMain && engine.tiles[$0].letter != "L" }!
-        await engine.tapTile(at: wrong)
-        await engine.hint()
+    @Test func swipeOnlyAddsAdjacentTilesAndBacktracks() {
+        engine.start(mode: .freeplay)
+        let path = answerTiles()
+        engine.tapTile(at: path[0])
+        let far = engine.tiles.indices.first { !GameEngine.areAdjacent(path[0], $0) && $0 != path[0] }!
+        #expect(!engine.extendPath(to: far))
+        #expect(engine.selectedPath == [path[0]])
+        #expect(engine.extendPath(to: path[1]))
+        #expect(engine.extendPath(to: path[2]))
+        #expect(engine.selectedPath == Array(path.prefix(3)))
+        // Back onto the previous tile removes the last one.
+        #expect(engine.extendPath(to: path[1]))
+        #expect(engine.selectedPath == Array(path.prefix(2)))
+        // Staying on the last tile or entering an older selected tile changes nothing.
+        #expect(!engine.extendPath(to: path[1]))
+        #expect(!engine.extendPath(to: path[0]) || engine.selectedPath == [path[0]])
+    }
+
+    // MARK: Hints
+
+    @Test func hintHighlightsTheNextTileWithoutPlacingIt() {
+        engine.start(mode: .freeplay)
+        let path = answerTiles()
+        engine.tapTile(at: path[0])
+        engine.hint()
         #expect(engine.userWord == "L____")
-        #expect(engine.hintsLeft == 2)
+        #expect(engine.hintedTile == path[1])
+        #expect(events.last == .hintShown(tile: path[1], spent: true))
+        #expect(engine.hintsLeft == 1)
+        #expect(engine.hintsUsedThisWord == 1)
+        // Asking again with the same highlight pulses it without spending.
+        engine.hint()
+        #expect(events.last == .hintShown(tile: path[1], spent: false))
+        #expect(engine.hintsLeft == 1)
+        // Selecting the highlighted tile clears the highlight.
+        engine.extendPath(to: path[1])
+        #expect(engine.hintedTile == nil)
+    }
+
+    @Test func hintRemovesWrongLettersAndAppliesPenaltyInTimedGames() {
+        engine.start(mode: .timed(minutes: 2))
+        let wrong = engine.tiles.indices.first { !engine.tiles[$0].isMain && engine.tiles[$0].letter != "L" }!
+        engine.tapTile(at: wrong)
+        engine.hint()
+        #expect(engine.userWord == "_____")
+        #expect(engine.hintedTile == answerTiles()[0])
         #expect(events.contains(.penalty(seconds: 5)))
         engine.timer.tick()
         #expect(engine.secondsLeft == 120 - 6)
         engine.timer.stop()
     }
 
-    @Test func freeplayHintsHaveNoPenalty() async {
-        await engine.start(mode: .freeplay)
-        await engine.hint()
+    @Test func hintsWorkWithRepeatedLetters() {
+        // "level" repeats L and E; the hint must point at a tile that can still finish the word.
+        engine.start(mode: .freeplay)
+        let path = answerTiles()
+        engine.tapTile(at: path[4]) // second L in first place: right letter, other tile
+        engine.hint()
+        let hinted = try! #require(engine.hintedTile)
+        #expect(engine.tiles[hinted].letter == "E")
+        #expect(engine.userWord == "L____")
+    }
+
+    @Test func perWordLimitShowsTheSmallToast() {
+        engine.start(mode: .freeplay)
+        let path = answerTiles()
+        engine.hint()
+        engine.tapTile(at: path[0])
+        engine.hint()
+        engine.tapTile(at: path[1])
+        engine.hint()
+        #expect(events.last == .hintsExhausted(daily: false))
+        #expect(engine.hintsUsedThisWord == 2)
+    }
+
+    @Test func noDailyHintsAsksForTheSheet() {
+        defaults.set(0, forKey: "HintsLeftPerDay")
+        defaults.set(Date(), forKey: "LastHintDate")
+        engine.start(mode: .freeplay)
+        #expect(engine.hintsLeft == 0)
+        engine.hint()
+        #expect(events.last == .hintsExhausted(daily: true))
+        #expect(engine.hintedTile == nil)
+    }
+
+    @Test func freeplayHintsHaveNoPenalty() {
+        engine.start(mode: .freeplay)
+        engine.hint()
         #expect(!events.contains(.penalty(seconds: 5)))
     }
 
-    @Test func skipRevealsTheAnswerAndShowsTheNextWord() async {
-        await engine.start(mode: .freeplay)
-        await engine.skipWord()
-        #expect(events.contains(.answerRevealed))
+    // MARK: Skip, round log, result
+
+    @Test func skipMovesOnAtOnceAndCarriesTheAnswer() {
+        engine.start(mode: .freeplay)
+        let path = answerTiles()
+        engine.skipWord()
+        let outcome = try! #require(outcomes.first)
+        #expect(!outcome.isSolved && outcome.word == "level" && outcome.path == path && outcome.stars == 0)
         #expect(engine.guessWord.word == "beat")
         #expect(engine.score == 0)
         #expect(data.answered.isEmpty)
+        #expect(engine.roundWords == [RoundWord(word: "level", hintsUsed: 0, isSolved: false)])
     }
 
-    @Test func newRecordIsDetectedBeforeTheScoreIsSaved() async {
+    @Test func starsFollowHintsAndTheResultLogsTheRound() {
+        engine.start(mode: .timed(minutes: 2))
+        // Word 1 with one hint: ★★.
+        engine.hint()
+        engine.selectPath(answerTiles())
+        #expect(outcomes.last?.stars == 2)
+        // Word 2 skipped.
+        engine.skipWord()
+        // Word 3 without hints: ★★★.
+        engine.selectPath(answerTiles())
+        #expect(outcomes.last?.stars == 3)
+        for _ in 0..<30 { engine.timer.tick() }
+        engine.endGame()
+        let result = try! #require(engine.result)
+        #expect(result.words == [
+            RoundWord(word: "level", hintsUsed: 1, isSolved: true),
+            RoundWord(word: "beat", hintsUsed: 0, isSolved: false),
+            RoundWord(word: "song", hintsUsed: 0, isSolved: true),
+        ])
+        #expect(result.words.map(\.stars) == [2, 0, 3])
+        #expect(result.score == 2)
+        #expect(result.hintsUsed == 1)
+        #expect(result.noHintWords == 1)
+        // 30 ticks plus the 5 s hint penalty.
+        #expect(result.elapsedSeconds == 35)
+        #expect(result.averageSecondsPerWord == 17)
+    }
+
+    @Test func untouchedWordOnScreenIsNotLogged() {
+        engine.start(mode: .freeplay)
+        engine.endGame()
+        #expect(engine.result?.words.isEmpty == true)
+    }
+
+    @Test func startedWordOnScreenIsLoggedAsUnsolved() {
+        engine.start(mode: .freeplay)
+        engine.tapTile(at: answerTiles()[0])
+        for _ in 0..<7 { engine.timer.tick() }
+        engine.endGame()
+        #expect(engine.result?.words == [RoundWord(word: "level", hintsUsed: 0, isSolved: false)])
+        #expect(engine.result?.elapsedSeconds == 7)
+    }
+
+    @Test func newRecordIsDetectedBeforeTheScoreIsSaved() {
         data.scores = [(1, 2)]
-        await engine.start(mode: .timed(minutes: 2))
-        for index in answerTiles() { await engine.tapTile(at: index) }
-        for index in answerTiles() { await engine.tapTile(at: index) }
-        await engine.endGame()
+        engine.start(mode: .timed(minutes: 2))
+        for index in answerTiles() { engine.tapTile(at: index) }
+        for index in answerTiles() { engine.tapTile(at: index) }
+        engine.endGame()
         let result = try! #require(engine.result)
         #expect(result.score == 2)
         #expect(result.previousBest == 1)
@@ -159,27 +306,31 @@ struct GameEngineTests {
         #expect(data.scores.last?.score == 2 && data.scores.last?.duration == 2)
     }
 
-    @Test func notBeatingTheBestIsNotARecord() async {
+    @Test func notBeatingTheBestIsNotARecord() {
         data.scores = [(9, -1)]
-        await engine.start(mode: .freeplay)
-        await engine.endGame()
+        engine.start(mode: .freeplay)
+        engine.endGame()
         #expect(engine.result?.isRecord == false)
         #expect(engine.result?.bestScore == 9)
     }
 
-    @Test func gameEndsWhenEveryWordIsAnswered() async {
+    @Test func gameEndsWhenEveryWordIsAnswered() {
         data.answered = [1, 2, 3]
         data.played = [1, 2, 3]
-        await engine.start(mode: .timed(minutes: 5))
+        engine.start(mode: .timed(minutes: 5))
         #expect(engine.isOver)
         #expect(data.scores.count == 1)
     }
 
-    @Test func timeRunningOutEndsTheGame() async throws {
-        await engine.start(mode: .timed(minutes: 2))
+    @Test func timeRunningOutEndsTheGame() {
+        engine.start(mode: .timed(minutes: 2))
         for _ in 0..<120 { engine.timer.tick() }
-        try await Task.sleep(for: .milliseconds(50))
         #expect(engine.isOver)
         #expect(engine.result?.mode == .timed(minutes: 2))
+        #expect(engine.result?.elapsedSeconds == 120)
+        // Actions after the end do nothing.
+        engine.tapTile(at: 0)
+        engine.skipWord()
+        #expect(engine.slots.isEmpty)
     }
 }

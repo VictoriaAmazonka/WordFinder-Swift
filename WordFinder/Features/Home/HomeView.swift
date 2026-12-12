@@ -116,7 +116,7 @@ struct HomeView: View {
     private var freeWordsCard: some View {
         Button {
             app.feedback.tap()
-            router.showPaywall(source: .settings)
+            router.showPaywall(source: .home)
         } label: {
             VStack(spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {

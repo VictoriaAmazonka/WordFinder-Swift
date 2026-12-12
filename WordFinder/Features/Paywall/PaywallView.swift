@@ -13,6 +13,7 @@ struct PaywallView: View {
     @State private var freeWords = 0
     @State private var totalWords = 0
     @State private var isLoadingPrice = true
+    @State private var hasLoggedShown = false
 
     var body: some View {
         ScrollView {
@@ -55,7 +56,12 @@ struct PaywallView: View {
             .padding(.top, 4)
         }
         .task {
-            app.analytics.track(.paywallShown(source: source))
+            // Exactly one `paywall_shown` per presentation (`.task` can rerun if the view reappears).
+            if !hasLoggedShown {
+                hasLoggedShown = true
+                app.analytics.track(.paywallShown(source: source))
+                app.paywallTriggers.didShow(source)
+            }
             if let repository = app.repository {
                 freeWords = repository.countWords(includePro: false)
                 totalWords = repository.countWords(includePro: true)
@@ -86,6 +92,9 @@ struct PaywallView: View {
 
     // MARK: - Table rows (true values only)
 
+    /// Mockup order. Real values only: word counts from the database, hint limits from `HintPolicy`.
+    /// Premium features of later phases keep their row (they are part of what the one payment buys)
+    /// but show "Soon" instead of a checkmark until they ship.
     private var rows: [PaywallComparisonTable.Row] {
         var rows: [PaywallComparisonTable.Row] = []
         if totalWords > 0 {
@@ -99,9 +108,13 @@ struct PaywallView: View {
         rows.append(.init(title: L10n.paywallRowHintsPerWord,
                           free: .text(HintPolicy.freePerWord.formatted()),
                           premium: .strong(HintPolicy.proPerWord.formatted())))
-        // Premium features of later phases: shown where the mockup has them, marked "Soon".
+        // Phase 5: category choice, Hard mode and other grid sizes.
+        rows.append(.init(title: L10n.paywallRowCategories, free: .none, premium: .soon))
         rows.append(.init(title: L10n.paywallRowHardModes, free: .none, premium: .soon))
+        // Phases 7 and 10.
         rows.append(.init(title: L10n.paywallRowDailyArchive, free: .none, premium: .soon))
+        // True today and after ads arrive (Phase 8): Premium never sees or loads an ad.
+        rows.append(.init(title: L10n.paywallRowNoAds, free: .none, premium: .check))
         // Single payment: everything added later is included at no extra cost.
         rows.append(.init(title: L10n.paywallRowFuture, free: .none, premium: .gold(L10n.paywallFutureIncluded)))
         return rows
@@ -138,6 +151,7 @@ struct PaywallView: View {
                     buyLabel
                 }
                 .buttonStyle(PremiumButtonStyle(size: .huge, textStyle: .buttonHuge))
+                .paywallShimmer(isActive: !store.isWorking, cornerRadius: ButtonSize.huge.radius)
                 .disabled(store.isWorking)
             }
 
@@ -222,29 +236,56 @@ enum PaywallLinks {
 // MARK: - Header tiles
 
 /// Gold "BUY" over ember "ONCE" letter tiles, 44 pt, radius 12, gap 6; second row indented by one tile.
-/// Static for now; the assemble-on-appear animation lands in Phase 2.
+/// The tiles assemble one by one on appear with a selection haptic each (`Motion+Paywall`);
+/// with Reduce Motion they fade in together with a single haptic.
 private struct PaywallTilesHeader: View {
     private let size: CGFloat = 44
     private let gap: CGFloat = 6
 
+    @Environment(AppModel.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isAssembled = false
+
     var body: some View {
+        let top = Array(L10n.paywallTilesTop)
+        let bottom = Array(L10n.paywallTilesBottom)
         VStack(alignment: .leading, spacing: gap) {
-            row(L10n.paywallTilesTop, fill: Ink.gold, foreground: Ink.onGold)
-            row(L10n.paywallTilesBottom, fill: Ink.ember, foreground: Ink.onEmber)
+            row(top, startIndex: 0, fill: Ink.gold, foreground: Ink.onGold)
+            row(bottom, startIndex: top.count, fill: Ink.ember, foreground: Ink.onEmber)
                 .padding(.leading, size + gap)
         }
         .accessibilityHidden(true)
+        .task { await assemble(tileCount: top.count + bottom.count) }
     }
 
-    private func row(_ word: String, fill: Color, foreground: Color) -> some View {
+    private func row(_ letters: [Character], startIndex: Int, fill: Color, foreground: Color) -> some View {
         HStack(spacing: gap) {
-            ForEach(Array(word.enumerated()), id: \.offset) { _, letter in
+            ForEach(Array(letters.enumerated()), id: \.offset) { offset, letter in
                 Text(String(letter))
                     .textStyle(.tileLetterHeavy)
                     .foregroundStyle(foreground)
                     .frame(width: size, height: size)
                     .background(fill, in: RoundedRectangle(cornerRadius: Ink.Radius.tileSmall, style: .continuous))
+                    .paywallAssemble(index: startIndex + offset, isAssembled: isAssembled)
             }
+        }
+    }
+
+    private func assemble(tileCount: Int) async {
+        guard !isAssembled else { return }
+        isAssembled = true
+        if reduceMotion {
+            app.feedback.selectionTick()
+            return
+        }
+        // One tick as each tile lands (about two thirds into its spring).
+        var elapsed = 0.0
+        for index in 0..<tileCount {
+            let landing = Motion.paywallTileDelay(index: index) + 0.2
+            try? await Task.sleep(for: .seconds(landing - elapsed))
+            if Task.isCancelled { return }
+            elapsed = landing
+            app.feedback.selectionTick()
         }
     }
 }

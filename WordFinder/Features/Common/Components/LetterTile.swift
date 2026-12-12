@@ -22,6 +22,8 @@ enum LetterTileState: Sendable, Equatable {
 struct LetterTile: View {
     let letter: String
     var state: LetterTileState = .idle
+    /// Delay before a state change animates (the correct-word wave turns tiles green in path order).
+    var stateDelay: Double = 0
 
     var body: some View {
         GeometryReader { proxy in
@@ -50,7 +52,7 @@ struct LetterTile: View {
         .aspectRatio(1, contentMode: .fit)
         .opacity(state == .disabled ? 0.4 : 1)
         .wfScale(state == .current ? Motion.tileCurrentScale : 1)
-        .wfAnimation(Motion.tilePop, value: state)
+        .wfAnimation(stateDelay > 0 ? Motion.tilePop.delay(stateDelay) : Motion.tilePop, value: state)
     }
 
     private var fill: Color {

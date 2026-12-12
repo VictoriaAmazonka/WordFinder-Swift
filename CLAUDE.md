@@ -18,8 +18,10 @@ xcodebuild -project WordFinderApp.xcodeproj -scheme WordFinder -destination 'pla
 The scheme uses `WordFinder.storekit` for local purchases. If `name=iPhone 17 Pro` is not found, use `-destination 'id=<udid>'`
 from `xcrun simctl list devices`.
 
-DEBUG launch argument `-wfScreen <home|daily|words|me|classic|game|gameOver|paywall|howToPlay>` opens a screen directly
+DEBUG launch argument `-wfScreen <home|daily|words|me|classic|game|outOfHints|gameOver|paywall|howToPlay>` opens a screen directly
 (add `-IsFirstGame '<false/>'` to skip How to play) — use it with `xcrun simctl launch` for screenshots.
+More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`), `-wfPaywallSource <raw value>`,
+`-IsPro '<true/>' -IsFounder '<true/>'` (Me with the Founder card). `-wfScreen gameOver` opens the automatic paywall after ~1.5 s.
 
 ## Layout
 
@@ -29,13 +31,14 @@ DEBUG launch argument `-wfScreen <home|daily|words|me|classic|game|gameOver|payw
 | `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
 | `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult` |
 | `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 2), `DatabaseBootstrap`, content sync, legacy import |
-| `WordFinder/Store` | `StoreService` (StoreKit 2) |
+| `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics` (logs only today) |
 | `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
-| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift`, `Components/`, `DesignSystemGallery.swift` |
+| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`), `Components/`, `DesignSystemGallery.swift` |
 | `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
-| `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database tests |
+| `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings tests |
+| `Design/AppIcon` | App icon generator (`swift Design/AppIcon/make_icon.swift`), SVG sources, candidates; chosen icon B (light/dark/tinted) |
 
 ## Rules that must not break
 
@@ -96,6 +99,9 @@ of movement/scale; confetti off).
 | Paywall | gold tiles "BUY ONCE" assemble on appear; buy button has a slow shimmer | no motion loop when Reduce Motion is on |
 | Screen changes | `matchedGeometryEffect` from a Home mode card into the Game header; sheets use system springs | |
 
+Motion code lives in `Motion.swift`; a screen with many effects of its own gets `Motion+<Area>.swift`
+(`extension Motion` constants + modifiers), never inline timings in views.
+
 Rules: 60/120 fps on an iPhone 12 (profile with Instruments before release); animations never
 block input (the next tap is accepted during an animation); no animation longer than 0.6 s in
 the game loop; `GameEngine` stays UI-free (views react to its state changes, the engine never waits on animations).
@@ -132,7 +138,19 @@ are sequential; Phase 3 (content) runs alongside Phase 2; Phases 6–9 can run i
 - **Done when:** every existing screen uses the new tokens, events show in Firebase DebugView, no
   regressions in upgrade-from-1.x test.
 
-### Phase 2: Core game and conversion (≈2 weeks) → release 2.1
+### Phase 2: Core game and conversion (≈2 weeks) → release 2.1 — done (Instruments 60 fps check and the real `founderCutoff` date still open)
+Conventions from Phase 2:
+- `GameEngine` is synchronous: actions change state at once, `onEvent` fires synchronously, no busy flag or sleeps;
+  views animate from state (`wordSerial`, `selectedPath`, `hintedTile`) and event snapshots (`WordOutcome`).
+- Hints: free 5/day and 2/word, Premium 5/word with no daily limit; at least 1 per word while daily hints remain;
+  the daily count can reach 0, which opens the Out-of-hints sheet (stored `HintsLeftPerDay` > 5 reads as 5).
+  A hint highlights the next tile (teal dashed); stars per word: 0 hints 3★, 1 hint 2★, 2+ 1★ (`RoundWord.stars`).
+- Automatic paywalls go through `PaywallTriggers` (never for Premium, at most one per session; rules in its doc comment).
+  `PaywallSource` raw values are analytics parameters: never rename them.
+- Founder = Premium bought before 2.x: legacy `IsPro` already set on the first 2.x launch, or a purchase whose
+  `originalPurchaseDate` is before `StoreService.founderCutoff` (placeholder 2027-01-01: set it to the 2.x release date).
+- New players' word language follows the app's UI language until they choose one (`AppSettings.initialLanguage`).
+- Each area keeps its strings in `App/L10n+<Area>.swift` with `String(localized:defaultValue:)` and keys prefixed by area.
 - Game screen per mockup: answer slots, path line between selected tiles, **swipe-to-select**
   along adjacent tiles (tap still works), timer bar, "−5 s" penalty chip, Clear/Hint/Skip.
 - New hint type "highlight next tile" (teal dashed outline). Stars per word (0 hints = 3★).

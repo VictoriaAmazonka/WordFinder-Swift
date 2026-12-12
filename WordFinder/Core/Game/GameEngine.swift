@@ -14,14 +14,36 @@ protocol GameDataSource: AnyObject {
     func addScore(_ score: Int, duration: Int)
 }
 
-/// Something the UI should react to (sound, haptics, animation).
+/// How a word left the screen. Carried by `.correctWord` and `.wordSkipped`, so the view can keep
+/// drawing the old board for a moment (green wave, slide out) while the engine has already moved on.
+struct WordOutcome: Equatable {
+    let word: String
+    let isSolved: Bool
+    let hintsUsed: Int
+    /// Tile indices in answer order: the player's path when solved, the answer path when skipped.
+    let path: [Int]
+    /// The board's letters, row-major.
+    let letters: [String]
+
+    var stars: Int { RoundWord(word: word, hintsUsed: hintsUsed, isSolved: isSolved).stars }
+}
+
+/// Something the UI should react to (sound, haptics, animation). Sent synchronously, after the
+/// state it describes has changed; the engine never waits for the UI.
 enum GameEvent: Equatable {
-    case correctWord
+    /// The word was solved. Sent before the next word is loaded.
+    case correctWord(WordOutcome)
+    /// Every slot is filled and the word is wrong.
     case wrongWord
+    /// The player skipped. Sent before the next word is loaded.
+    case wordSkipped(WordOutcome)
+    /// A hint highlighted `tile` (`spent == false`: it was already highlighted, nothing was spent).
+    case hintShown(tile: Int, spent: Bool)
+    /// Timed modes: a hint cost `seconds`.
     case penalty(seconds: Int)
-    case letterAutoToggled
-    case answerRevealed
-    case hintsExhausted
+    /// No hint was given. `daily`: the free daily allowance is used up (show the Out-of-hints sheet);
+    /// otherwise only this word's allowance is.
+    case hintsExhausted(daily: Bool)
 }
 
 struct Tile: Identifiable, Equatable {
@@ -30,7 +52,6 @@ struct Tile: Identifiable, Equatable {
     let isMain: Bool
     let letterIndex: Int
     var isChecked = false
-    var isFixed = false
 
     init(_ placed: PlacedLetter) {
         letter = placed.character
@@ -39,7 +60,8 @@ struct Tile: Identifiable, Equatable {
     }
 }
 
-/// Core game loop. Port of `GameModel`, without UI types.
+/// Core game loop, UI-free. Every player action is synchronous and always accepted (no busy state):
+/// views animate from the state changes and `onEvent`, the engine never sleeps or waits.
 @Observable
 final class GameEngine {
     static let gridSize = 5
@@ -49,51 +71,56 @@ final class GameEngine {
     /// The player's answer as tile indices. `nil` is a gap left by removing a letter.
     private(set) var slots: [Int?] = []
     private(set) var guessWord: GameWord = .empty
+    /// Increments with every new word (view identity for board transitions).
+    private(set) var wordSerial = 0
     private(set) var score = 0
     private(set) var mode: GameMode = .freeplay
-    private(set) var isBusy = false
     private(set) var result: GameResult?
+    /// The tile highlighted by the last hint (teal dashed outline) until it is selected or the word changes.
+    private(set) var hintedTile: Int?
+    /// Hints spent on the current word.
+    private(set) var hintsUsedThisWord = 0
+    /// Words finished this round (solved and skipped), in order.
+    private(set) var roundWords: [RoundWord] = []
 
     let timer: GameTimer
     let hints: HintPolicy
 
-    /// Awaited, so the UI can finish an animation before the game moves on.
-    @ObservationIgnored var onEvent: ((GameEvent) async -> Void)?
+    /// Called synchronously after the state change it describes.
+    @ObservationIgnored var onEvent: ((GameEvent) -> Void)?
 
     @ObservationIgnored private let data: any GameDataSource
     @ObservationIgnored private let isPro: () -> Bool
-    @ObservationIgnored private let stepDelay: Duration
-    @ObservationIgnored private let revealPause: Duration
     @ObservationIgnored private var makeBoard: (String, [String], Language) -> [PlacedLetter]
+    /// True once the player selected a letter or used a hint on the current word.
+    @ObservationIgnored private var isCurrentWordTouched = false
 
     init(data: any GameDataSource,
          hints: HintPolicy,
          timer: GameTimer = GameTimer(),
          isPro: @escaping () -> Bool,
-         stepDelay: Duration = .milliseconds(40),
-         revealPause: Duration = .milliseconds(750),
          makeBoard: ((String, [String], Language) -> [PlacedLetter])? = nil) {
         self.data = data
         self.hints = hints
         self.timer = timer
         self.isPro = isPro
-        self.stepDelay = stepDelay
-        self.revealPause = revealPause
         self.makeBoard = makeBoard ?? { target, noise, language in
             WordFitter.makeBoard(target: target, noise: noise, language: language, rng: SystemRandomNumberGenerator())
         }
         let blank = WordFitter.makeBoard(target: "", noise: [], language: data.language, rng: SystemRandomNumberGenerator())
         tiles = blank.map(Tile.init)
-        timer.onTimeOver = { [weak self] in
-            Task { await self?.endGame() }
-        }
+        timer.onTimeOver = { [weak self] in self?.endGame() }
     }
 
     // MARK: - State
 
     var isOver: Bool { result != nil }
+    /// Hints left for the current word.
     var hintsLeft: Int { hints.hintsLeft }
     var secondsLeft: Int { timer.secondsLeft }
+
+    /// Selected tiles in answer order (gaps skipped). Used for the path line.
+    var selectedPath: [Int] { slots.compactMap { $0 } }
 
     private var targetLetters: [String] { WordFitter<SystemRandomNumberGenerator>.letters(of: guessWord.word) }
 
@@ -109,104 +136,170 @@ final class GameEngine {
         !guessWord.word.isEmpty && guessWord.word.compare(userWord, options: .caseInsensitive) == .orderedSame
     }
 
+    /// The target word's own tiles, in letter order (the path `WordFitter` laid out).
+    var answerPath: [Int] {
+        tiles.indices.filter { tiles[$0].isMain }.sorted { tiles[$0].letterIndex < tiles[$1].letterIndex }
+    }
+
+    /// 8-neighbour adjacency on the square grid.
+    static func areAdjacent(_ a: Int, _ b: Int, size: Int = gridSize) -> Bool {
+        guard a != b, a >= 0, b >= 0, a < size * size, b < size * size else { return false }
+        return abs(a / size - b / size) <= 1 && abs(a % size - b % size) <= 1
+    }
+
     // MARK: - Game flow
 
-    func start(mode: GameMode) async {
+    func start(mode: GameMode) {
         self.mode = mode
         score = 0
         result = nil
-        await nextWord()
+        roundWords = []
+        nextWord()
         guard !isOver else { return }
         timer.start(seconds: mode.seconds)
     }
 
     /// Picks the next unplayed word. Ends the game when every word has been answered.
-    func nextWord() async {
+    func nextWord() {
         var word = data.randomUnplayedWord(includePro: isPro())
         if word == nil, data.resetPlayed() > 0 {
             word = data.randomUnplayedWord(includePro: isPro())
         }
         guard let word else {
-            await endGame()
+            endGame()
             return
         }
         data.setPlayed(wordId: word.id, true)
         guessWord = word
         slots = []
+        hintedTile = nil
+        hintsUsedThisWord = 0
+        isCurrentWordTouched = false
         let noise = data.randomWords(count: 5).map(\.word)
         tiles = makeBoard(word.word, noise, data.language).map(Tile.init)
         hints.prepare(forWordLength: word.word.count)
+        wordSerial += 1
     }
 
-    func endGame() async {
+    /// Saves the score and publishes `result`. The word on screen is logged as unsolved only if the
+    /// player started it (selected a letter or used a hint); an untouched word was never really played.
+    func endGame() {
         guard result == nil else { return }
         timer.stop()
+        if isCurrentWordTouched, !guessWord.word.isEmpty {
+            roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false))
+            isCurrentWordTouched = false
+        }
+        let elapsed: Int
+        if let total = mode.seconds {
+            elapsed = max(0, total - timer.secondsLeft)
+        } else {
+            elapsed = timer.elapsedSeconds
+        }
         // Read the best score before saving this one, so a new record can be detected.
         let previousBest = data.bestScore(duration: mode.storedDuration)
         data.addScore(score, duration: mode.storedDuration)
-        result = GameResult(score: score, mode: mode, previousBest: previousBest)
+        result = GameResult(score: score, mode: mode, previousBest: previousBest,
+                            words: roundWords, elapsedSeconds: elapsed)
     }
 
     // MARK: - Player actions
 
-    func tapTile(at index: Int) async {
-        guard !isBusy, !isOver, tiles.indices.contains(index) else { return }
-        isBusy = true
-        defer { isBusy = false }
+    /// Tap: selects the tile (fills the first gap or appends) or removes it, leaving a gap.
+    func tapTile(at index: Int) {
+        guard !isOver, tiles.indices.contains(index) else { return }
         guard toggle(index) else { return }
-        await checkAnswer()
+        checkAnswer()
     }
 
-    func hint() async {
-        guard !isBusy, !isOver else { return }
-        isBusy = true
-        defer { isBusy = false }
+    /// Swipe: the finger entered `index`. Adds it if it is adjacent to the last selected tile;
+    /// moving back onto the previous tile of the path removes the last one. Returns true if the answer changed.
+    @discardableResult
+    func extendPath(to index: Int) -> Bool {
+        guard !isOver, tiles.indices.contains(index) else { return false }
+        let path = selectedPath
+        if path.last == index { return false }
+        if path.count >= 2, path[path.count - 2] == index, let last = path.last {
+            return toggle(last)
+        }
+        guard !tiles[index].isChecked else { return false }
+        if let last = path.last, !Self.areAdjacent(last, index) { return false }
+        guard toggle(index) else { return false }
+        checkAnswer()
+        return true
+    }
 
-        guard hints.useHint() else {
-            await onEvent?(.hintsExhausted)
+    /// Selects a path of tiles as one swipe (for tests and accessibility). Stops when the word changes.
+    func selectPath(_ indices: [Int]) {
+        let serial = wordSerial
+        for index in indices {
+            guard wordSerial == serial, !isOver else { return }
+            if selectedPath.isEmpty, !tiles[index].isChecked {
+                tapTile(at: index)
+            } else {
+                extendPath(to: index)
+            }
+        }
+    }
+
+    /// Removes wrong letters and highlights the next correct tile (it is not placed for the player).
+    /// If that tile is already highlighted, it pulses again and nothing is spent.
+    func hint() {
+        guard !isOver else { return }
+        let position = firstEmptyPosition
+        if wrongLetterSlots().isEmpty, let hinted = hintedTile, !tiles[hinted].isChecked,
+           position < targetLetters.count, tiles[hinted].letter == targetLetters[position] {
+            onEvent?(.hintShown(tile: hinted, spent: false))
             return
         }
-        removeWrongLetters()
-        let position = firstEmptyPosition
-        if let index = tileIndex(forPosition: position) {
-            toggle(index)
-            tiles[index].isFixed = true
-            for case let slot? in slots.prefix(position) { tiles[slot].isFixed = true }
+        switch hints.useHint() {
+        case .wordLimit:
+            onEvent?(.hintsExhausted(daily: false))
+            return
+        case .dailyLimit:
+            onEvent?(.hintsExhausted(daily: true))
+            return
+        case .granted:
+            break
         }
+        hintsUsedThisWord += 1
+        isCurrentWordTouched = true
+        wrongLetterSlots().forEach { toggle($0) }
+        guard let target = tileIndex(forPosition: firstEmptyPosition) else { return }
+        hintedTile = target
+        onEvent?(.hintShown(tile: target, spent: true))
         if !mode.isFreeplay {
             timer.addPenalty(seconds: hintPenaltySeconds)
-            await onEvent?(.penalty(seconds: hintPenaltySeconds))
+            onEvent?(.penalty(seconds: hintPenaltySeconds))
         }
-        await checkAnswer()
     }
 
-    /// "Next": show the answer, wait, then move on.
-    func skipWord() async {
-        guard !isBusy, !isOver else { return }
-        isBusy = true
-        defer { isBusy = false }
-        await revealAnswer()
-        await onEvent?(.answerRevealed)
-        try? await Task.sleep(for: revealPause)
+    /// Skips to the next word at once; `.wordSkipped` carries the answer path so the view can show it.
+    func skipWord() {
         guard !isOver else { return }
-        await nextWord()
+        let outcome = WordOutcome(word: guessWord.word, isSolved: false, hintsUsed: hintsUsedThisWord,
+                                  path: answerPath, letters: tiles.map(\.letter))
+        roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false))
+        isCurrentWordTouched = false
+        onEvent?(.wordSkipped(outcome))
+        guard !isOver else { return }
+        nextWord()
     }
 
     func removeLastLetter() {
-        guard !isBusy, !isOver else { return }
-        guard let last = slots.last(where: { $0 != nil }) ?? nil, !tiles[last].isFixed else { return }
+        guard !isOver, let last = selectedPath.last else { return }
         toggle(last)
     }
 
-    func clearAnswer() async {
-        guard !isBusy, !isOver else { return }
-        isBusy = true
-        defer { isBusy = false }
-        for case let index? in slots.reversed() where !tiles[index].isFixed {
-            toggle(index)
-            await onEvent?(.letterAutoToggled)
-            try? await Task.sleep(for: stepDelay)
-        }
+    func clearAnswer() {
+        guard !isOver else { return }
+        for index in selectedPath.reversed() { toggle(index) }
+        slots = []
+    }
+
+    /// Re-reads the hint allowance (after a Premium purchase or a new day).
+    func refreshHints() {
+        hints.refresh()
     }
 
     // MARK: - Internals
@@ -214,11 +307,10 @@ final class GameEngine {
     /// Adds or removes a tile from the answer. Returns false if nothing changed.
     @discardableResult
     private func toggle(_ index: Int) -> Bool {
-        let tile = tiles[index]
-        if tile.isFixed && tile.isChecked { return false }
-
-        if tile.isChecked {
+        if tiles[index].isChecked {
             if let position = slots.firstIndex(of: index) { slots[position] = nil }
+            // Trailing gaps carry no information; dropping them keeps `slots` tidy.
+            while let last = slots.last, last == nil { slots.removeLast() }
         } else if let gap = slots.firstIndex(where: { $0 == nil }) {
             slots[gap] = index
         } else if slots.count < guessWord.word.count {
@@ -227,29 +319,36 @@ final class GameEngine {
             return false
         }
         tiles[index].isChecked.toggle()
+        if tiles[index].isChecked {
+            isCurrentWordTouched = true
+            if hintedTile == index { hintedTile = nil }
+        }
         return true
     }
 
-    private func checkAnswer() async {
+    private func checkAnswer() {
         if isAnswerCorrect {
             score += 1
-            for case let index? in slots { tiles[index].isFixed = true }
             data.setAnswered(wordId: guessWord.id, true)
-            await onEvent?(.correctWord)
+            let outcome = WordOutcome(word: guessWord.word, isSolved: true, hintsUsed: hintsUsedThisWord,
+                                      path: selectedPath, letters: tiles.map(\.letter))
+            roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: true))
+            isCurrentWordTouched = false
+            onEvent?(.correctWord(outcome))
             guard !isOver else { return }
-            await nextWord()
-        } else if !userWord.contains("_") {
-            await onEvent?(.wrongWord)
+            nextWord()
+        } else if !guessWord.word.isEmpty, !userWord.contains("_") {
+            onEvent?(.wrongWord)
         }
     }
 
-    /// After `removeWrongLetters` the answer is a correct prefix, so this is its length.
+    /// After removing wrong letters the answer is a correct prefix, so this is its length.
     private var firstEmptyPosition: Int {
         slots.firstIndex(where: { $0 == nil }) ?? slots.count
     }
 
-    /// Removes letters in the wrong place and everything after a gap.
-    private func removeWrongLetters() {
+    /// Letters in the wrong place and everything after a gap.
+    private func wrongLetterSlots() -> [Int] {
         let target = targetLetters
         var seenGap = false
         var wrong: [Int] = []
@@ -259,31 +358,21 @@ final class GameEngine {
                 wrong.append(slot)
             }
         }
-        wrong.forEach { toggle($0) }
+        return wrong
     }
 
-    /// The best unused tile for a position: the word's own letter first, then any matching letter.
+    /// The best unused tile for a position: the word's own tile first, then a matching tile next to
+    /// the last selected one (so a swipe can continue), then any matching tile.
     /// (The MAUI app always took the lowest unused letter index, which broke on repeated letters.)
     private func tileIndex(forPosition position: Int) -> Int? {
         let target = targetLetters
         guard position < target.count else { return nil }
         let letter = target[position]
         let free = tiles.indices.filter { !tiles[$0].isChecked && tiles[$0].letter == letter }
+        let last = selectedPath.last
         return free.first { tiles[$0].isMain && tiles[$0].letterIndex == position }
+            ?? free.first { candidate in last.map { Self.areAdjacent($0, candidate) } ?? false }
             ?? free.first { tiles[$0].isMain }
             ?? free.first
-    }
-
-    private func revealAnswer() async {
-        removeWrongLetters()
-        let target = targetLetters
-        while firstEmptyPosition < target.count {
-            guard let index = tileIndex(forPosition: firstEmptyPosition) else { break }
-            toggle(index)
-            await onEvent?(.letterAutoToggled)
-            try? await Task.sleep(for: stepDelay)
-        }
-        for index in tiles.indices { tiles[index].isFixed = false }
-        for case let index? in slots { tiles[index].isFixed = true }
     }
 }

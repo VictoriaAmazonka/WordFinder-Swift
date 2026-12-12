@@ -96,11 +96,28 @@ enum AnalyticsValue: Equatable, Sendable {
 }
 
 /// Where the paywall was opened from.
-enum PaywallSource: String, Identifiable {
+/// Raw values are the `source` parameter of `paywall_shown` / `purchase_started`; never rename them.
+enum PaywallSource: String, Identifiable, CaseIterable {
     case settings
-    case bestScore = "best_score"
+    /// New best score on Game over (kept the 1.x raw value).
+    case newBest = "best_score"
+    /// Upsell card on Game over.
     case gameOver = "game_over"
     case noWordsLeft = "no_words_left"
+    /// Out-of-hints sheet (free daily hints used up).
+    case outOfHints = "out_of_hints"
+    /// Free-word progress milestones.
+    case freeWords50 = "free_words_50"
+    case freeWords80 = "free_words_80"
+    case freeWords100 = "free_words_100"
+    /// Tapping a locked (Premium) category or difficulty (Phase 5 hooks).
+    case lockedCategory = "locked_category"
+    case lockedDifficulty = "locked_difficulty"
+    /// Soft paywall on the 3rd session.
+    case softSession = "soft_session"
+    /// Premium entry points on Home / Me.
+    case home
+    case me
 
     var id: String { rawValue }
 }

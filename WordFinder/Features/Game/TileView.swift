@@ -1,27 +1,49 @@
 import SwiftUI
 
-/// One tappable letter tile in the Game grid (Game mockup: 60 pt, radius 16, Unbounded 22/700).
-/// The tile is sized by the grid; the visual comes from the design-system `LetterTile`.
-struct TileButton: View {
-    let tile: Tile
+/// One letter tile of the Game grid with its motion (Motion table): pop when selected, shrink when
+/// removed, flip green in the correct-word wave, teal glow on a hint, flash on a wrong word, drop in
+/// with a new word. Input is handled by `GameBoard`, so the tile itself has no gesture.
+struct GameTile: View {
+    let letter: String
     let state: LetterTileState
-    let action: () -> Void
+    /// Delay before turning green, by the tile's place in the solved path.
+    var waveDelay: Double = 0
+    /// Drop-in delay for a new word, `nil` for no drop (skip slides the whole grid instead).
+    var dropDelay: Double?
+    /// Increments on every hint; the hinted tile glows.
+    var hintTrigger: Int = 0
+    /// Increments on every wrong word; selected tiles flash.
+    var wrongTrigger: Int = 0
+
+    @State private var pops = 0
+    @State private var shrinks = 0
+    @State private var glows = 0
+    @State private var flashes = 0
 
     var body: some View {
-        Button(action: action) {
-            LetterTile(letter: tile.letter, state: state)
-        }
-        .buttonStyle(TilePressStyle())
-        .accessibilityLabel(L10n.gameLetter(tile.letter))
-        .accessibilityAddTraits(tile.isChecked ? .isSelected : [])
+        LetterTile(letter: letter, state: state, stateDelay: state == .solved ? waveDelay : 0)
+            .flash(trigger: flashes, cornerRadius: Ink.Radius.tile)
+            .glowPulse(trigger: glows, color: Ink.teal, cornerRadius: Ink.Radius.tile)
+            .tilePop(trigger: pops)
+            .tileShrink(trigger: shrinks)
+            .flipWave(isOn: state == .solved, delay: waveDelay)
+            .dropIn(delay: dropDelay ?? 0, enabled: dropDelay != nil)
+            .onChange(of: Self.isSelected(state)) { _, selected in
+                if selected {
+                    pops += 1
+                } else if state == .idle || state == .hint {
+                    shrinks += 1
+                }
+            }
+            .onChange(of: hintTrigger) {
+                if state == .hint { glows += 1 }
+            }
+            .onChange(of: wrongTrigger) {
+                if Self.isSelected(state) { flashes += 1 }
+            }
     }
-}
 
-/// Quick press feedback; the next tap is never blocked by it.
-private struct TilePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .wfScale(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    static func isSelected(_ state: LetterTileState) -> Bool {
+        state == .selected || state == .current
     }
 }

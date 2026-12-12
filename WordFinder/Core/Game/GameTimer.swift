@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Countdown with a hint penalty. Port of `GameTimer`.
+/// Countdown with a hint penalty, plus a count of seconds played (pauses excluded) in every mode.
 /// Pausing is reason-based, so a dialog and the app going to the background don't resume each other.
 @Observable
 final class GameTimer {
@@ -12,6 +12,8 @@ final class GameTimer {
 
     private(set) var secondsLeft = 0
     private(set) var isFreeplay = true
+    /// Seconds played since `start` (pauses excluded). Runs in freeplay too.
+    @ObservationIgnored private(set) var elapsedSeconds = 0
 
     @ObservationIgnored var onTimeOver: (() -> Void)?
     @ObservationIgnored private var pendingPenalty = 0
@@ -29,6 +31,7 @@ final class GameTimer {
         isFreeplay = seconds == nil
         secondsLeft = seconds ?? 0
         pendingPenalty = 0
+        elapsedSeconds = 0
         isStarted = true
         reconcile()
     }
@@ -55,7 +58,9 @@ final class GameTimer {
 
     /// One second passes. Public for tests.
     func tick() {
-        guard isStarted, !isFreeplay else { return }
+        guard isStarted else { return }
+        elapsedSeconds += 1
+        guard !isFreeplay else { return }
         secondsLeft = max(0, secondsLeft - 1 - pendingPenalty)
         pendingPenalty = 0
         if secondsLeft == 0 {
@@ -65,7 +70,7 @@ final class GameTimer {
     }
 
     private func reconcile() {
-        let shouldRun = isStarted && !isFreeplay && pauseReasons.isEmpty
+        let shouldRun = isStarted && pauseReasons.isEmpty
         if shouldRun, task == nil {
             let interval = tickInterval
             task = Task { [weak self] in

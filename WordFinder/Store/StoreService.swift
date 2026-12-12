@@ -12,6 +12,11 @@ final class StoreService {
     static let premiumID = "com.seniuk.wordfinder.premium"
     private static let isProKey = "IsPro"
 
+    /// PLACEHOLDER — set to the day the Swift 2.0 app is first released on the App Store.
+    /// Purchases whose `originalPurchaseDate` is before this date are "Founder" purchases (bought in 1.x).
+    /// Note: StoreKit-testing / sandbox purchases made before this date also count as Founder.
+    static let founderCutoff = ISO8601DateFormatter().date(from: "2027-01-01T00:00:00Z")!
+
     enum Status: Equatable {
         case idle
         case loading
@@ -24,6 +29,8 @@ final class StoreService {
     }
 
     private(set) var isPro: Bool
+    /// Bought Premium before 2.0 (see `FounderStatus`). Only meaningful while `isPro`.
+    private(set) var isFounder: Bool
     private(set) var product: Product?
     private(set) var status: Status = .idle
 
@@ -37,6 +44,8 @@ final class StoreService {
     init(defaults: UserDefaults = .standard, analytics: any AnalyticsService) {
         self.defaults = defaults
         self.analytics = analytics
+        // Must run before anything writes `IsPro` (detects MAUI 1.x buyers upgrading).
+        isFounder = FounderStatus(defaults: defaults).checkLegacyUpgrade()
         isPro = defaults.bool(forKey: Self.isProKey)
 
         updatesTask = Task { [weak self] in
@@ -84,6 +93,7 @@ final class StoreService {
                 switch verification {
                 case .verified(let transaction):
                     await transaction.finish()
+                    recordFounder(transaction)
                     grant()
                     status = .succeeded
                     analytics.track(.purchaseSucceeded)
@@ -140,6 +150,7 @@ final class StoreService {
             if case .verified(let transaction) = result,
                transaction.productID == Self.premiumID,
                transaction.revocationDate == nil {
+                recordFounder(transaction)
                 grant()
                 return
             }
@@ -158,10 +169,17 @@ final class StoreService {
         if transaction.revocationDate != nil {
             revoke()
         } else {
+            recordFounder(transaction)
             grant()
             if status == .pending { status = .succeeded }
         }
         await transaction.finish()
+    }
+
+    private func recordFounder(_ transaction: Transaction) {
+        guard !isFounder else { return }
+        isFounder = FounderStatus(defaults: defaults)
+            .recordPurchase(originalPurchaseDate: transaction.originalPurchaseDate, cutoff: Self.founderCutoff)
     }
 
     private func grant() {

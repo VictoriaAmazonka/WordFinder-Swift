@@ -64,11 +64,15 @@ struct MeView: View {
 
     // MARK: - Premium
 
-    /// Premium owner card: gold crown, "Premium", and how many words are included.
+    /// Premium owner card: gold crown, "Premium" (or "Premium · Founder" for 1.x buyers), and how many
+    /// words are included. The mockup's "N new words added this month" row needs remote word updates
+    /// (Phase 4); until then the card shows the real number of words included.
     private var premiumCard: some View {
-        Card(style: .premium) {
+        let isFounder = app.store.isFounder
+        return Card(style: .premium) {
             VStack(alignment: .leading, spacing: 14) {
-                premiumHeader(subtitle: L10n.shellMePremiumOwned)
+                premiumHeader(title: isFounder ? L10n.shellMePremiumFounder : L10n.shellMePremium,
+                              subtitle: isFounder ? L10n.shellMeFounderOwned : L10n.shellMePremiumOwned)
                 if allWords > 0 {
                     goldInsetRow(L10n.shellMeWordsIncluded(allWords))
                 }
@@ -81,20 +85,20 @@ struct MeView: View {
     private var upgradeCard: some View {
         Card(style: .premium) {
             VStack(alignment: .leading, spacing: 14) {
-                premiumHeader(subtitle: L10n.shellMeUpgradeText)
+                premiumHeader(title: L10n.shellMePremium, subtitle: L10n.shellMeUpgradeText)
                 if proWords > 0 {
                     goldInsetRow(L10n.shellMeProWords(proWords))
                 }
                 Button(app.store.displayPrice.map(L10n.unlockPremium(price:)) ?? L10n.unlockPremium) {
                     app.feedback.tap()
-                    router.showPaywall(source: .settings)
+                    router.showPaywall(source: .me)
                 }
                 .buttonStyle(.premium)
             }
         }
     }
 
-    private func premiumHeader(subtitle: String) -> some View {
+    private func premiumHeader(title: String, subtitle: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "crown.fill")
                 .font(.system(size: 22, weight: .semibold))
@@ -103,7 +107,7 @@ struct MeView: View {
                 .background(Ink.gold, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.shellMePremium)
+                Text(title)
                     .textStyle(.cardTitle)
                     .foregroundStyle(Ink.gold)
                 Text(subtitle)

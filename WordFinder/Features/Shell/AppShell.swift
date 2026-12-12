@@ -5,6 +5,7 @@ import SwiftUI
 struct AppShell: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
     /// Tabs are created on first visit and then kept alive, so each keeps its scroll and navigation state.
     @State private var visitedTabs: Set<AppTab> = [.play]
     @State private var isShowingDebugHowToPlay = false
@@ -36,6 +37,20 @@ struct AppShell: View {
         .sheet(item: $router.paywallSource) { source in
             PaywallView(source: source)
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            switch phase {
+            case .active:
+                app.paywallTriggers.sceneDidBecomeActive()
+                showSoftPaywallIfDue()
+            case .background:
+                app.paywallTriggers.sceneDidEnterBackground()
+            default:
+                break
+            }
+        }
+        .onChange(of: router.path.isEmpty) { _, isHome in
+            if isHome { showSoftPaywallIfDue() }
+        }
         #if DEBUG
         .overlay {
             if isShowingDebugHowToPlay {
@@ -51,6 +66,20 @@ struct AppShell: View {
         }
         .task { applyDebugLaunch() }
         #endif
+    }
+
+    /// Soft paywall (3rd session, once): only on Home, never over a game or another paywall.
+    private func showSoftPaywallIfDue() {
+        #if DEBUG
+        if DebugLaunch.screen != nil { return } // screenshot runs stay predictable
+        #endif
+        Task {
+            try? await Task.sleep(for: .seconds(0.8))
+            guard scenePhase == .active, router.tab == .play, router.path.isEmpty,
+                  router.paywallSource == nil, !app.settings.isFirstGame,
+                  let source = app.paywallTriggers.softSessionSourceIfDue() else { return }
+            router.showPaywall(source: source)
+        }
     }
 
     @ViewBuilder
@@ -95,11 +124,11 @@ struct AppShell: View {
         case .daily: router.tab = .daily
         case .words: router.tab = .words
         case .me: router.tab = .me
-        case .game: router.startGame(.timed(minutes: 2))
+        case .game, .outOfHints: router.startGame(.timed(minutes: 2))
         case .gameOver:
             router.tab = .play
             router.path = [.gameOver(DebugLaunch.sampleResult)]
-        case .paywall: router.showPaywall(source: .settings)
+        case .paywall: router.showPaywall(source: DebugLaunch.paywallSource)
         case .howToPlay: isShowingDebugHowToPlay = true
         }
     }

@@ -20,6 +20,18 @@ extension L10n {
     static func gameHintsLeft(_ count: Int) -> String { game("Game.HintsLeft", "Hints left for this word: %d", count) }
     static var gameSkip: String { game("Game.Skip", "Skip") }
     static var gameHelper: String { game("Game.Helper", "Tap the letters · swipe left to undo") }
+    static var gameHelperSwipe: String { game("Game.HelperSwipe", "Tap or swipe along the letters · swipe left to undo") }
+    static func gameLetterHint(_ letter: String) -> String { game("Game.LetterHint", "Letter %@, next letter by hint", letter) }
+    static func gameSkippedAnswer(_ word: String) -> String { game("Game.SkippedAnswer", "Answer: %@", word) }
+    /// Solved banner text before the stars: "LINGUIST · +1 word, no hints" / "LINGUIST · +1 word".
+    static func gameSolvedBanner(word: String, hints: Int) -> String {
+        hints == 0
+            ? game("Game.Solved.NoHints", "%@ · +1 word, no hints", word)
+            : game("Game.Solved.WithHints", "%@ · +1 word", word)
+    }
+    static func gameSolvedA11y(word: String, stars: Int) -> String {
+        game("Game.Solved.A11y", "%1$@ solved. Stars: %2$d", word, stars)
+    }
     static func gameAnswer(_ answer: String) -> String { game("Game.Answer", "Your answer: %@", answer) }
     static var gameAnswerEmpty: String { game("Game.AnswerEmpty", "empty") }
     static func gameLetter(_ letter: String) -> String { game("Game.Letter", "Letter %@", letter) }

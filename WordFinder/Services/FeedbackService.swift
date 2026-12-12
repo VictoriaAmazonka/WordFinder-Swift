@@ -5,6 +5,10 @@ import UIKit
 final class FeedbackService {
     private let settings: AppSettings
     private let impact = UIImpactFeedbackGenerator(style: .light)
+    private let softImpact = UIImpactFeedbackGenerator(style: .soft)
+    private let heavyImpact = UIImpactFeedbackGenerator(style: .heavy)
+    private let rigidImpact = UIImpactFeedbackGenerator(style: .rigid)
+    private let selectionFeedback = UISelectionFeedbackGenerator()
     private let notification = UINotificationFeedbackGenerator()
     private var tapPlayer: AVAudioPlayer?
     private var successPlayer: AVAudioPlayer?
@@ -34,6 +38,37 @@ final class FeedbackService {
     func haptic() {
         guard settings.vibrate else { return }
         impact.impactOccurred()
+    }
+
+    /// Tile selected (tap or swipe onto a tile): selection haptic + tap sound.
+    func select() {
+        if settings.vibrate { selectionFeedback.selectionChanged() }
+        play(tapPlayer)
+    }
+
+    /// Selection haptic only (e.g. a tile added while swiping, new word tick).
+    func selectionTick() {
+        guard settings.vibrate else { return }
+        selectionFeedback.selectionChanged()
+    }
+
+    /// Hint: soft haptic.
+    func soft() {
+        guard settings.vibrate else { return }
+        softImpact.impactOccurred()
+    }
+
+    /// Timer tick in the last seconds: short rigid haptic.
+    func tick() {
+        guard settings.vibrate else { return }
+        rigidImpact.impactOccurred(intensity: 0.6)
+    }
+
+    /// Game over / new best: heavy haptic (+ success sound when `withSound`).
+    func heavy(withSound: Bool = false) {
+        if withSound { play(successPlayer) }
+        guard settings.vibrate else { return }
+        heavyImpact.impactOccurred()
     }
 
     func success() {

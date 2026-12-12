@@ -43,6 +43,8 @@ extension L10n {
     static var shellWordsComingText: String { shell("Shell.Words.ComingText", "Review the words you found and missed, see English and Ukrainian translations and look up meanings.") }
     static var shellMeTitle: String { shell("Shell.Me.Title", "Me") }
     static var shellMePremium: String { shell("Shell.Me.Premium", "Premium") }
+    static var shellMePremiumFounder: String { shell("Shell.Me.PremiumFounder", "Premium · Founder") }
+    static var shellMeFounderOwned: String { shell("Shell.Me.FounderOwned", "Bought before 2.0. Everything is yours, forever.") }
     static var shellMePremiumOwned: String { shell("Shell.Me.PremiumOwned", "Everything is yours, forever.") }
     static func shellMeWordsIncluded(_ count: Int) -> String { shell("Shell.Me.WordsIncluded", "%d words included, and every future one", count) }
     static var shellMeUpgradeText: String { shell("Shell.Me.UpgradeText", "One payment. No subscription. Family Sharing.") }

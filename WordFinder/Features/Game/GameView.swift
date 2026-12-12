@@ -1,7 +1,11 @@
 import SwiftUI
 
 /// Game screen (Game.dc.html): header with close, timer and score; timer bar; category chip and clue;
-/// answer slots; 5×5 letter grid; Clear / Hint / Skip.
+/// answer slots; 5×5 letter grid with path line; Clear / Hint / Skip (or the solved banner).
+///
+/// The engine is synchronous and never waits: this view animates from its state and events.
+/// A solved word is kept on screen as a `BoardSnapshot` for `Motion.correctHold` (green wave),
+/// while the engine has already loaded the next word; any touch on the grid ends the hold early.
 struct GameView: View {
     let mode: GameMode
 
@@ -14,17 +18,44 @@ struct GameView: View {
     @State private var isAskingToExit = false
     @State private var isExitConfirmed = false
     @State private var isShowingHowTo = false
-    @State private var pulse = false
-    @State private var shakes: CGFloat = 0
+    @State private var isShowingOutOfHints = false
+
+    /// The solved word held on screen, or nil to show the live word.
+    @State private var held: DisplayedWord?
+    @State private var holdTask: Task<Void, Never>?
+    @State private var banner: WordOutcome?
+    @State private var bannerTask: Task<Void, Never>?
+    @State private var boardMotion: BoardMotion = .slide
+    @State private var toast: Toast?
+    @State private var toastTask: Task<Void, Never>?
+    @State private var penaltyID = 0
     @State private var isShowingPenalty = false
-    @State private var isShowingNoHints = false
-    /// True while "Skip" reveals the answer, so revealed letters are not drawn as solved.
-    @State private var isRevealing = false
-    /// The tile the player tapped last; drawn in the "current" state while it stays selected.
-    @State private var lastTappedTile: UUID?
+    @State private var plusOneID = 0
+    @State private var isShowingPlusOne = false
+
+    // Animation triggers.
+    @State private var shakes: CGFloat = 0
+    @State private var wrongCount = 0
+    @State private var hintCount = 0
+    @State private var bounceCount = 0
     @State private var slotRowWidth: CGFloat = 342
 
-    private static let gridMaxWidth: CGFloat = 332
+    private enum BoardMotion { case drop, slide }
+
+    private enum Toast: Equatable {
+        case noHintsForWord
+        case answer(String)
+    }
+
+    /// Everything above the controls that can come from either the live engine or a held snapshot.
+    private struct DisplayedWord: Equatable {
+        var serial: Int
+        var clue: String
+        var category: String?
+        var slots: [String]
+        var isSolved: Bool
+        var board: BoardSnapshot
+    }
 
     var body: some View {
         ZStack {
@@ -33,7 +64,7 @@ struct GameView: View {
                 content(engine)
             }
         }
-        .task { await startIfNeeded() }
+        .task { startIfNeeded() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 engine?.timer.resume(.background)
@@ -46,7 +77,17 @@ struct GameView: View {
             app.analytics.track(.gameFinished(mode: result.mode, score: result.score, isRecord: result.isRecord))
             router.showGameOver(result)
         }
-        .onDisappear { engine?.timer.stop() }
+        .onChange(of: engine?.secondsLeft) { _, seconds in
+            guard let seconds, let engine, !engine.mode.isFreeplay, !engine.isOver,
+                  seconds > 0, seconds <= Motion.timerTickSeconds else { return }
+            app.feedback.tick()
+        }
+        .onDisappear {
+            engine?.timer.stop()
+            holdTask?.cancel()
+            bannerTask?.cancel()
+            toastTask?.cancel()
+        }
         .wfSheet(isPresented: $isAskingToExit, onDismiss: finishExitPrompt) {
             ExitGameSheet(
                 onKeepPlaying: {
@@ -62,12 +103,19 @@ struct GameView: View {
         .wfSheet(isPresented: $isShowingHowTo, onDismiss: { engine?.timer.resume(.dialog) }) {
             HowToPlayView { isShowingHowTo = false }
         }
+        .wfSheet(isPresented: $isShowingOutOfHints, onDismiss: {
+            engine?.refreshHints()
+            engine?.timer.resume(.dialog)
+        }) {
+            OutOfHintsSheet { isShowingOutOfHints = false }
+        }
     }
 
     // MARK: - Layout
 
     @ViewBuilder
     private func content(_ engine: GameEngine) -> some View {
+        let shown = held ?? live(engine)
         VStack(spacing: 0) {
             header(engine)
 
@@ -78,41 +126,54 @@ struct GameView: View {
                     .accessibilityHidden(true)
             }
 
-            clue(engine)
+            clue(shown)
                 .padding(.top, 22)
 
-            answerRow(engine)
+            answerRow(shown, engine)
                 .padding(.top, 22)
 
-            grid(engine)
+            grid(shown, engine)
                 .padding(.top, 22)
 
-            controls(engine)
-                .padding(.top, 18)
-
-            Text(L10n.gameHelper)
-                .textStyle(.footnoteRegular)
-                .foregroundStyle(Ink.textSubtle)
-                .multilineTextAlignment(.center)
-                .padding(.top, 12)
+            ZStack(alignment: .top) {
+                if let banner {
+                    solvedBanner(banner)
+                        .wfTransition(.scale(scale: 0.9).combined(with: .opacity))
+                } else {
+                    VStack(spacing: 0) {
+                        controls(engine)
+                        Text(L10n.gameHelperSwipe)
+                            .textStyle(.footnoteRegular)
+                            .foregroundStyle(Ink.textSubtle)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 12)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .padding(.top, 18)
 
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Ink.Space.screenFocused)
         .frame(maxWidth: 500)
-        .simultaneousGesture(
+        .contentShape(Rectangle())
+        .gesture(
+            // Swipe left (outside the grid, which has its own gesture) removes the last letter.
             DragGesture(minimumDistance: 30).onEnded { value in
-                // Swipe left removes the last letter, as in the MAUI app.
                 if value.translation.width < -60, abs(value.translation.height) < 50 {
-                    app.feedback.haptic()
-                    engine.removeLastLetter()
+                    removeLastLetter(engine)
                 }
             }
         )
+        .onChange(of: shown.serial) {
+            app.feedback.haptic() // new word: light tick
+        }
     }
 
     private func header(_ engine: GameEngine) -> some View {
-        HStack(spacing: 0) {
+        let isWarning = !engine.mode.isFreeplay && engine.secondsLeft <= Motion.timerWarningSeconds
+        return HStack(spacing: 0) {
             IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.gameLeave, iconWeight: .bold) {
                 askToExit()
             }
@@ -128,37 +189,50 @@ struct GameView: View {
                         .foregroundStyle(Ink.text)
                         .lineLimit(1)
                 } else {
-                    Image(systemName: "timer")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(Ink.ember)
-                        .accessibilityHidden(true)
-                    Text(Self.format(engine.secondsLeft))
-                        .textStyle(.timer)
-                        .monospacedDigit()
-                        .foregroundStyle(Ink.text)
-                        .accessibilityLabel(L10n.gameTimeLeft(Self.format(engine.secondsLeft)))
+                    HStack(spacing: 8) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(Ink.ember)
+                            .accessibilityHidden(true)
+                        Text(Self.format(engine.secondsLeft))
+                            .textStyle(.timer)
+                            .monospacedDigit()
+                            .foregroundStyle(isWarning ? Ink.ember : Ink.text)
+                            .accessibilityLabel(L10n.gameTimeLeft(Self.format(engine.secondsLeft)))
+                    }
+                    .timerPulse(trigger: isWarning ? engine.secondsLeft : -1)
+                    .wfAnimation(Motion.fade, value: isWarning)
                     if isShowingPenalty {
                         Chip(L10n.gamePenalty(engine.hintPenaltySeconds), style: .penalty)
-                            .wfTransition(.move(edge: .bottom).combined(with: .opacity))
+                            .wfTransition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .top).combined(with: .opacity)))
                     }
                 }
             }
             Spacer(minLength: 8)
             Chip("\(engine.score)", systemImage: "star.fill", style: .score)
                 .frame(minWidth: Ink.Size.minTouch)
-                .wfScale(pulse ? 1.15 : 1)
-                .contentTransition(.numericText())
+                .contentTransition(.numericText(value: Double(engine.score)))
+                .wfAnimation(Motion.score, value: engine.score)
+                .overlay(alignment: .top) {
+                    if isShowingPlusOne {
+                        FloatUpLabel(text: "+1")
+                            .id(plusOneID)
+                            .offset(y: -18)
+                    }
+                }
                 .accessibilityLabel(L10n.gameWordsFound(engine.score))
         }
         .frame(height: 44)
     }
 
-    private func clue(_ engine: GameEngine) -> some View {
+    private func clue(_ shown: DisplayedWord) -> some View {
         VStack(spacing: 14) {
-            if let category = engine.guessWord.category {
-                Chip("\(category.name) · \(L10n.gameComplexity(engine.guessWord.complexity))", style: .category)
+            if let category = shown.category {
+                Chip(category, style: .category)
             }
-            Text(engine.guessWord.description)
+            Text(shown.clue)
                 .textStyle(.clue)
                 .foregroundStyle(Ink.text)
                 .multilineTextAlignment(.center)
@@ -166,65 +240,80 @@ struct GameView: View {
                 .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity)
-        .animation(.easeInOut(duration: Motion.fadeDuration), value: engine.guessWord.id)
+        .id(shown.serial)
+        .wfTransition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity))
+        .wfAnimation(Motion.newWord, value: shown.serial)
     }
 
-    private func answerRow(_ engine: GameEngine) -> some View {
-        let count = engine.guessWord.word.count
-        let solved = isSolved(engine)
+    private func answerRow(_ shown: DisplayedWord, _ engine: GameEngine) -> some View {
+        let count = shown.slots.count
         let needed = CGFloat(count) * Ink.Size.slotWidth + CGFloat(max(count - 1, 0)) * Ink.Space.slotGap
         let scale = needed > 0 ? min(1, slotRowWidth / needed) : 1
         return HStack(spacing: Ink.Space.slotGap) {
             ForEach(0..<count, id: \.self) { position in
-                let letter = letter(at: position, engine)
-                AnswerSlot(letter: letter, state: letter.isEmpty ? .empty : (solved ? .solved : .filled))
+                let letter = shown.slots[position]
+                ZStack {
+                    AnswerSlot(state: .empty)
+                    if !letter.isEmpty {
+                        AnswerSlot(letter: letter, state: shown.isSolved ? .solved : .filled)
+                            .id(letter)
+                            .wfTransition(.asymmetric(
+                                insertion: .offset(y: 28).combined(with: .scale(scale: 0.5)).combined(with: .opacity),
+                                removal: .offset(y: 16).combined(with: .opacity)))
+                    }
+                }
             }
         }
         .fixedSize()
+        .animation(Motion.tilePop, value: shown.slots)
+        .animation(Motion.tilePop, value: shown.isSolved)
         .scaleEffect(scale)
         .frame(height: Ink.Size.slotHeight * scale)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotRowWidth = $0 }
-        .wfScale(pulse ? 1.08 : 1)
+        .wordBounce(trigger: bounceCount)
         .shake(shakes)
+        .id(shown.serial)
+        .transition(.opacity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.gameAnswer(answerText(engine)))
-        .accessibilityAction(named: L10n.deleteLetter) { engine.removeLastLetter() }
-        .accessibilityAction(named: L10n.clearWord) { Task { await engine.clearAnswer() } }
+        .accessibilityLabel(L10n.gameAnswer(answerText(shown)))
+        .accessibilityAction(named: L10n.deleteLetter) { removeLastLetter(engine) }
+        .accessibilityAction(named: L10n.clearWord) { clear(engine) }
     }
 
-    /// The grid sits in its own container so a path-line overlay (Phase 2) can be layered on top.
-    private func grid(_ engine: GameEngine) -> some View {
-        let size = GameEngine.gridSize
-        let solved = isSolved(engine)
-        return ZStack {
-            VStack(spacing: Ink.Space.tileGap) {
-                ForEach(0..<size, id: \.self) { row in
-                    HStack(spacing: Ink.Space.tileGap) {
-                        ForEach(0..<size, id: \.self) { column in
-                            let index = row * size + column
-                            if engine.tiles.indices.contains(index) {
-                                let tile = engine.tiles[index]
-                                TileButton(tile: tile, state: tileState(tile, solved: solved)) {
-                                    tap(index, engine)
-                                }
-                                .id(tile.id)
-                                .wfTransition(.scale(scale: 0.6).combined(with: .opacity))
-                            }
-                        }
-                    }
+    private func grid(_ shown: DisplayedWord, _ engine: GameEngine) -> some View {
+        GameBoard(
+            board: shown.board,
+            isInteractive: held == nil,
+            dropsIn: boardMotion == .drop,
+            hintTrigger: hintCount,
+            wrongTrigger: wrongCount,
+            onTap: { tap($0, engine) },
+            onEnter: { enter($0, engine) },
+            onInactiveTouch: endHold)
+            .id(shown.board.serial)
+            .wfTransition(boardMotion == .slide
+                          ? .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                        removal: .move(edge: .leading).combined(with: .opacity))
+                          : .asymmetric(insertion: .identity, removal: .opacity))
+            .frame(maxWidth: GameBoard.maxWidth)
+            .overlay(alignment: .bottom) {
+                if let toast {
+                    toastView(toast)
+                        .padding(.bottom, 8)
+                        .wfTransition(.move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityAddTraits(.isStaticText)
                 }
             }
-            .animation(.spring(duration: 0.3), value: engine.guessWord.id)
-        }
-        .frame(maxWidth: Self.gridMaxWidth)
-        .overlay(alignment: .bottom) {
-            if isShowingNoHints {
-                Chip(L10n.noHintsLeft, systemImage: "lightbulb.slash", style: Self.noHintsToast)
-                    .padding(.bottom, 8)
-                    .wfTransition(.move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityAddTraits(.isStaticText)
-            }
+            .clipped()
+    }
+
+    private func toastView(_ toast: Toast) -> some View {
+        switch toast {
+        case .noHintsForWord:
+            Chip(L10n.noHintsLeft, systemImage: "lightbulb.slash", style: Self.toastStyle)
+        case .answer(let word):
+            Chip(L10n.gameSkippedAnswer(word), systemImage: "eye", style: Self.toastStyle)
         }
     }
 
@@ -232,55 +321,72 @@ struct GameView: View {
         HStack(spacing: 10) {
             IconCircleButton(systemImage: "arrow.uturn.backward", accessibilityLabel: L10n.clearWord,
                              size: 56, iconSize: 22, shape: .rounded(Ink.Radius.buttonLarge)) {
-                app.feedback.tap()
-                Task { await engine.clearAnswer() }
+                clear(engine)
             }
 
             Button {
-                app.feedback.tap()
-                Task { await engine.hint() }
+                hint(engine)
             } label: {
                 HStack(spacing: 8) {
                     Text(L10n.gameHint)
                     Chip("\(engine.hintsLeft)", style: .count)
+                        .contentTransition(.numericText(value: Double(engine.hintsLeft)))
                 }
             }
             .buttonStyle(.hint)
             .accessibilityValue(L10n.gameHintsLeft(engine.hintsLeft))
 
             Button(L10n.gameSkip) {
-                app.feedback.tap()
-                Task {
-                    isRevealing = true
-                    await engine.skipWord()
-                    isRevealing = false
-                }
+                skip(engine)
             }
             .buttonStyle(.outline(trailingSystemImage: "chevron.forward.2"))
         }
     }
 
+    /// "LINGUIST · +1 word, no hints ★★★" (mockup) in place of the controls. Tap to dismiss.
+    private func solvedBanner(_ outcome: WordOutcome) -> some View {
+        Button {
+            hideBanner()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 18, weight: .heavy))
+                    .accessibilityHidden(true)
+                Text(L10n.gameSolvedBanner(word: outcome.word.uppercased(), hints: outcome.hintsUsed)
+                     + " " + String(repeating: "★", count: outcome.stars))
+                    .textStyle(.buttonLarge)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(Ink.success)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: Ink.Size.buttonLarge)
+            .background(Ink.successBackground, in: RoundedRectangle(cornerRadius: Ink.Radius.buttonLarge, style: .continuous))
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityLabel(L10n.gameSolvedA11y(word: outcome.word, stars: outcome.stars))
+    }
+
     // MARK: - Derived state
 
-    private func isSolved(_ engine: GameEngine) -> Bool {
-        engine.isAnswerCorrect && !isRevealing
+    private func live(_ engine: GameEngine) -> DisplayedWord {
+        let word = engine.guessWord
+        let count = word.word.count
+        var slots = engine.slots.map { $0.map { engine.tiles[$0].letter } ?? "" }
+        if slots.count < count { slots += Array(repeating: "", count: count - slots.count) }
+        return DisplayedWord(
+            serial: engine.wordSerial,
+            clue: word.description,
+            category: word.category.map { "\($0.name) · \(L10n.gameComplexity(word.complexity))" },
+            slots: Array(slots.prefix(count)),
+            isSolved: false,
+            board: BoardSnapshot(serial: engine.wordSerial, letters: engine.tiles.map(\.letter),
+                                 path: engine.selectedPath, hinted: engine.hintedTile))
     }
 
-    private func tileState(_ tile: Tile, solved: Bool) -> LetterTileState {
-        guard tile.isChecked else { return .idle }
-        if solved { return .solved }
-        if tile.isFixed { return .hint }
-        return tile.id == lastTappedTile ? .current : .selected
-    }
-
-    private func letter(at position: Int, _ engine: GameEngine) -> String {
-        guard engine.slots.indices.contains(position), let index = engine.slots[position],
-              engine.tiles.indices.contains(index) else { return "" }
-        return engine.tiles[index].letter
-    }
-
-    private func answerText(_ engine: GameEngine) -> String {
-        let letters = engine.slots.compactMap { $0.map { engine.tiles[$0].letter } }.joined()
+    private func answerText(_ shown: DisplayedWord) -> String {
+        let letters = shown.slots.joined()
         return letters.isEmpty ? L10n.gameAnswerEmpty : letters
     }
 
@@ -288,42 +394,224 @@ struct GameView: View {
         String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
-    private static let noHintsToast = ChipStyle(
+    private static let toastStyle = ChipStyle(
         foreground: Ink.teal, background: Ink.tealBackground,
         textStyle: .calloutStrong, horizontalPadding: 16, verticalPadding: 10, radius: Ink.Radius.row)
 
-    // MARK: - Behaviour
+    // MARK: - Player actions (all synchronous; the engine never blocks)
 
     private func tap(_ index: Int, _ engine: GameEngine) {
-        let tile = engine.tiles[index]
-        app.feedback.tap()
-        lastTappedTile = tile.isChecked ? nil : tile.id
-        Task { await engine.tapTile(at: index) }
+        let before = engine.selectedPath.count
+        withWFAnimation(Motion.tilePop, reduceMotion: reduceMotion) { engine.tapTile(at: index) }
+        selectionFeedback(before: before, engine)
     }
 
-    private func startIfNeeded() async {
+    private func enter(_ index: Int, _ engine: GameEngine) {
+        let before = engine.selectedPath.count
+        withWFAnimation(Motion.tilePop, reduceMotion: reduceMotion) { engine.extendPath(to: index) }
+        selectionFeedback(before: before, engine)
+    }
+
+    private func selectionFeedback(before: Int, _ engine: GameEngine) {
+        // A solved word already played the success feedback (the path is then the next word's, empty).
+        guard held == nil else { return }
+        let after = engine.selectedPath.count
+        if after > before {
+            app.feedback.select()
+        } else if after < before {
+            app.feedback.selectionTick()
+        }
+    }
+
+    private func removeLastLetter(_ engine: GameEngine) {
+        guard held == nil, !engine.selectedPath.isEmpty else { return }
+        app.feedback.haptic()
+        withWFAnimation(Motion.undo, reduceMotion: reduceMotion) { engine.removeLastLetter() }
+    }
+
+    private func clear(_ engine: GameEngine) {
+        app.feedback.tap()
+        endHold()
+        withWFAnimation(Motion.undo, reduceMotion: reduceMotion) { engine.clearAnswer() }
+    }
+
+    private func hint(_ engine: GameEngine) {
+        app.feedback.tap()
+        endHold()
+        engine.hint()
+    }
+
+    private func skip(_ engine: GameEngine) {
+        app.feedback.tap()
+        endHold()
+        withWFAnimation(Motion.skip, reduceMotion: reduceMotion) { engine.skipWord() }
+    }
+
+    // MARK: - Events
+
+    private func handle(_ event: GameEvent, _ engine: GameEngine) {
+        switch event {
+        case .correctWord(let outcome):
+            app.feedback.success()
+            // Read before the engine loads the next word (events are sent first).
+            var solved = live(engine)
+            solved.isSolved = true
+            solved.slots = outcome.path.map { outcome.letters[$0] }
+            solved.board = BoardSnapshot(serial: engine.wordSerial, letters: outcome.letters,
+                                         path: outcome.path, hinted: nil, isSolved: true)
+            held = solved
+            boardMotion = .drop
+            bounceCount += 1
+            showPlusOne()
+            withWFAnimation(Motion.banner, reduceMotion: reduceMotion) { banner = outcome }
+            holdTask?.cancel()
+            holdTask = Task {
+                try? await Task.sleep(for: .seconds(Motion.correctHold))
+                guard !Task.isCancelled else { return }
+                endHold()
+            }
+            bannerTask?.cancel()
+            bannerTask = Task {
+                try? await Task.sleep(for: .seconds(Motion.solvedBannerDuration))
+                guard !Task.isCancelled else { return }
+                hideBanner()
+            }
+        case .wrongWord:
+            app.feedback.fail()
+            wrongCount += 1
+            withAnimation(Motion.shake) { shakes += 1 }
+        case .wordSkipped(let outcome):
+            boardMotion = .slide
+            showToast(.answer(outcome.word.uppercased()))
+        case .hintShown:
+            app.feedback.soft()
+            hintCount += 1
+        case .penalty:
+            showPenalty()
+        case .hintsExhausted(let daily):
+            app.analytics.track(.hintsExhausted(isPro: app.store.isPro))
+            if daily && !app.store.isPro {
+                presentOutOfHints(engine)
+            } else {
+                app.feedback.fail()
+                showToast(.noHintsForWord)
+            }
+        }
+    }
+
+    /// Shows the live word again: the held board fades and the next word's tiles drop in.
+    private func endHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        guard held != nil else { return }
+        withWFAnimation(Motion.newWord, reduceMotion: reduceMotion) { held = nil }
+        // The new board already took its insertion transition; later boards slide (skip) by default.
+        Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            if held == nil { boardMotion = .slide }
+        }
+    }
+
+    private func hideBanner() {
+        bannerTask?.cancel()
+        bannerTask = nil
+        withWFAnimation(Motion.banner, reduceMotion: reduceMotion) { banner = nil }
+    }
+
+    private func showPlusOne() {
+        plusOneID += 1
+        let id = plusOneID
+        isShowingPlusOne = true
+        Task {
+            try? await Task.sleep(for: .seconds(Motion.maxDuration + 0.1))
+            if plusOneID == id { isShowingPlusOne = false }
+        }
+    }
+
+    private func showPenalty() {
+        penaltyID += 1
+        let id = penaltyID
+        withWFAnimation(Motion.penaltyChip, reduceMotion: reduceMotion) { isShowingPenalty = true }
+        Task {
+            try? await Task.sleep(for: .seconds(Motion.penaltyChipVisible))
+            guard penaltyID == id else { return }
+            withWFAnimation(Motion.penaltyChip, reduceMotion: reduceMotion) { isShowingPenalty = false }
+        }
+    }
+
+    private func showToast(_ value: Toast) {
+        toastTask?.cancel()
+        withWFAnimation(Motion.banner, reduceMotion: reduceMotion) { toast = value }
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(Motion.toastDuration))
+            guard !Task.isCancelled else { return }
+            withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { toast = nil }
+        }
+    }
+
+    private func presentOutOfHints(_ engine: GameEngine) {
+        app.feedback.soft()
+        engine.timer.pause(.dialog)
+        app.analytics.track(.paywallShown(source: .outOfHints))
+        isShowingOutOfHints = true
+    }
+
+    // MARK: - Lifecycle
+
+    private func startIfNeeded() {
         guard engine == nil, let repository = app.repository else { return }
         let store = app.store
         let engine = GameEngine(
             data: repository,
             hints: HintPolicy(isPro: { store.isPro }),
             isPro: { store.isPro })
-        engine.onEvent = { event in await handle(event) }
+        engine.onEvent = { [weak engine] event in
+            guard let engine else { return }
+            handle(event, engine)
+        }
+        boardMotion = .drop
         self.engine = engine
         app.analytics.track(.gameStarted(mode: mode))
-        await engine.start(mode: mode)
+        engine.start(mode: mode)
 
         if app.settings.isFirstGame {
             app.settings.isFirstGame = false
             engine.timer.pause(.dialog)
             isShowingHowTo = true
         }
+        #if DEBUG
+        applyDebugState(engine)
+        #endif
     }
 
+    #if DEBUG
+    /// `-wfScreen outOfHints` opens the sheet; `-wfGameState midWord|hint|solved` sets up a state for screenshots.
+    private func applyDebugState(_ engine: GameEngine) {
+        if DebugLaunch.screen == .outOfHints {
+            presentOutOfHints(engine)
+        }
+        let state = UserDefaults.standard.string(forKey: "wfGameState")
+        let path = engine.answerPath
+        switch state {
+        case "midWord":
+            engine.selectPath(Array(path.prefix(max(1, path.count - 3))))
+        case "hint":
+            engine.selectPath(Array(path.prefix(max(1, path.count - 3))))
+            engine.hint()
+        case "solved":
+            engine.selectPath(path)
+            holdTask?.cancel() // keep the solved board on screen
+            bannerTask?.cancel()
+        default:
+            break
+        }
+    }
+    #endif
+
     private func askToExit() {
-        guard let engine, !engine.isBusy else { return }
+        guard engine != nil else { return }
         app.feedback.tap()
-        engine.timer.pause(.dialog)
+        engine?.timer.pause(.dialog)
         isExitConfirmed = false
         isAskingToExit = true
     }
@@ -332,39 +620,9 @@ struct GameView: View {
     private func finishExitPrompt() {
         if isExitConfirmed {
             isExitConfirmed = false
-            Task { await engine?.endGame() }
+            engine?.endGame()
         } else {
             engine?.timer.resume(.dialog)
-        }
-    }
-
-    private func handle(_ event: GameEvent) async {
-        switch event {
-        case .correctWord, .answerRevealed:
-            if event == .correctWord { app.feedback.success() }
-            withWFAnimation(.easeOut(duration: 0.12), reduceMotion: reduceMotion) { pulse = true }
-            try? await Task.sleep(for: .milliseconds(120))
-            withWFAnimation(.easeIn(duration: 0.12), reduceMotion: reduceMotion) { pulse = false }
-            try? await Task.sleep(for: .milliseconds(120))
-        case .wrongWord:
-            app.feedback.fail()
-            withAnimation(Motion.shake) { shakes += 1 }
-        case .penalty:
-            Task {
-                withWFAnimation(Motion.penaltyChip, reduceMotion: reduceMotion) { isShowingPenalty = true }
-                try? await Task.sleep(for: .seconds(1.25))
-                withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { isShowingPenalty = false }
-            }
-        case .letterAutoToggled:
-            app.feedback.haptic()
-        case .hintsExhausted:
-            app.analytics.track(.hintsExhausted(isPro: app.store.isPro))
-            app.feedback.fail()
-            Task {
-                withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { isShowingNoHints = true }
-                try? await Task.sleep(for: .seconds(2))
-                withWFAnimation(Motion.fade, reduceMotion: reduceMotion) { isShowingNoHints = false }
-            }
         }
     }
 }
