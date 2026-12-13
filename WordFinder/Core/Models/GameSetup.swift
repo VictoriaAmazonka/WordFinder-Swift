@@ -9,8 +9,9 @@ enum GridSize: Int, CaseIterable, Sendable {
     /// Tiles per side.
     var side: Int { rawValue }
     var cellCount: Int { rawValue * rawValue }
-    /// Longest word that can be laid out as a path on this board (one letter per tile).
-    var maxWordLength: Int { cellCount }
+    /// Longest word dealt on this board. 5×5 and 6×6 allow a path through every tile; 4×4 stops at 10 letters,
+    /// because a longer word fills most of the 16 tiles and leaves no puzzle.
+    var maxWordLength: Int { self == .small ? 10 : cellCount }
 }
 
 extension Complexity: CaseIterable {

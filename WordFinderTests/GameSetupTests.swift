@@ -119,11 +119,11 @@ struct GameSetupTests {
     }
 
     @Test func boardSizeLimitsTheWordLength() {
-        #expect(GridSize.small.maxWordLength == 16)
+        #expect(GridSize.small.maxWordLength == 10)
         #expect(GridSize.regular.maxWordLength == 25)
         #expect(GridSize.large.maxWordLength == 36)
         #expect(WordFilter(setup: GameSetup(categoryId: 3, difficulty: .easy, grid: .small), includePro: true)
-                == WordFilter(includePro: true, categoryId: 3, complexity: .easy, maxLength: 16))
+                == WordFilter(includePro: true, categoryId: 3, complexity: .easy, maxLength: 10))
     }
 
     // MARK: Engine

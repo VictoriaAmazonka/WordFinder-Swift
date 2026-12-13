@@ -255,7 +255,7 @@ Conventions from Phase 5:
   words are in the free categories, the rest (1.x free words) stay reachable through "All words".
 - Locked taps go through `PaywallTriggers.lockedContent(_:)` with `.lockedCategory`, `.lockedDifficulty` or `.lockedGrid`
   (`locked_grid`, new) and log `locked_option_tapped(kind, value)`; every game logs `game_setup(category, difficulty, grid)`.
-- Dealing: `WordFilter` (Premium access, category, difficulty, max length = tiles on the board). When the exact choice
+- Dealing: `WordFilter` (Premium access, category, difficulty, max length = tiles on the board, but 10 letters on 4×4). When the exact choice
   runs out the engine widens it (`WordFilter.fallbacks`): any difficulty in the category, then the difficulty in all
   categories, then all words; Premium access and board size never widen. Only then are skipped words reset.
 - `GameEngine(setup:)` owns `gridSize`; `makeBoard` gets the side; `areAdjacent(_:_:size:)` takes it. Board tiles:

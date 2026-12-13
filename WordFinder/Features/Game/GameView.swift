@@ -268,7 +268,8 @@ struct GameView: View {
         .animation(Motion.tilePop, value: shown.slots)
         .animation(Motion.tilePop, value: shown.isSolved)
         .scaleEffect(scale)
-        .frame(height: Ink.Size.slotHeight * scale)
+        // Lay out at the scaled size, so a long word (10+ letters) never widens the screen past its margins.
+        .frame(width: needed * scale, height: Ink.Size.slotHeight * scale)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotRowWidth = $0 }
         .wordBounce(trigger: bounceCount)
@@ -325,23 +326,37 @@ struct GameView: View {
                 clear(engine)
             }
 
-            Button {
-                hint(engine)
-            } label: {
-                HStack(spacing: 8) {
-                    Text(L10n.gameHint)
-                    Chip("\(engine.hintsLeft)", style: .count)
-                        .contentTransition(.numericText(value: Double(engine.hintsLeft)))
-                }
+            // Longer labels ("Підказка") drop the bulb before they would truncate or wrap mid-word.
+            ViewThatFits(in: .horizontal) {
+                hintButton(engine, systemImage: "lightbulb")
+                hintButton(engine, systemImage: nil)
             }
-            .buttonStyle(.hint)
-            .accessibilityValue(L10n.gameHintsLeft(engine.hintsLeft))
 
-            Button(L10n.gameSkip) {
+            Button {
                 skip(engine)
+            } label: {
+                Text(L10n.gameSkip)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .buttonStyle(.outline(trailingSystemImage: "chevron.forward.2"))
         }
+    }
+
+    private func hintButton(_ engine: GameEngine, systemImage: String?) -> some View {
+        Button {
+            hint(engine)
+        } label: {
+            HStack(spacing: 8) {
+                Text(L10n.gameHint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Chip("\(engine.hintsLeft)", style: .count)
+                    .contentTransition(.numericText(value: Double(engine.hintsLeft)))
+            }
+        }
+        .buttonStyle(HintButtonStyle(systemImage: systemImage))
+        .accessibilityValue(L10n.gameHintsLeft(engine.hintsLeft))
     }
 
     /// "LINGUIST · +1 word, no hints ★★★" (mockup) in place of the controls. Tap to dismiss.
