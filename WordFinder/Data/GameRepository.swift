@@ -16,6 +16,11 @@ final class GameRepository: GameDataSource {
 
     var language: Language { languageProvider() }
 
+    #if DEBUG
+    /// DEBUG helpers (`GameRepository+Debug.swift`) only.
+    var database: SQLiteDatabase { db }
+    #endif
+
     private var words: String { "GameWords\(language.tableSuffix)" }
     private var scores: String { "GameScore\(language.tableSuffix)" }
 
@@ -52,8 +57,196 @@ final class GameRepository: GameDataSource {
         run("UPDATE \(words) SET IsAnswered = ? WHERE Id = ?", [.int(value ? 1 : 0), .int(wordId)])
     }
 
+    /// Every word was found: the list starts over. The progress cycle goes up so iCloud sync does not bring
+    /// the old answers back (`WordProgressSnapshot.merged`). My words keeps its history (`WordProgress`).
     func resetAnswered() {
-        run("UPDATE \(words) SET IsAnswered = 0")
+        do {
+            try db.transaction {
+                _ = try db.execute("UPDATE \(words) SET IsAnswered = 0")
+                _ = try db.execute("""
+                    INSERT INTO ProgressCycle (Language, Cycle) VALUES (?, 1)
+                    ON CONFLICT (Language) DO UPDATE SET Cycle = Cycle + 1
+                    """, [.int(language.rawValue)])
+            }
+        } catch {
+            log.error("resetAnswered failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    // MARK: - Word history (Phase 9: My words, review)
+
+    private func progressTable(_ language: Language) -> String { "WordProgress\(language.tableSuffix)" }
+
+    /// Logs how a dealt word ended: solved (best hints kept, no longer missed) or missed (comes back for review).
+    func recordOutcome(wordId: Int, solved: Bool, hintsUsed: Int) {
+        recordOutcome(wordId: wordId, solved: solved, hintsUsed: hintsUsed, language: language, now: Date())
+    }
+
+    func recordOutcome(wordId: Int, solved: Bool, hintsUsed: Int, language: Language, now: Date) {
+        let table = progressTable(language)
+        let seen = Int(now.timeIntervalSince1970)
+        if solved {
+            run("""
+                INSERT INTO \(table) (WordId, BestHints, IsMissed, LastSeen) VALUES (?, ?, 0, ?)
+                ON CONFLICT (WordId) DO UPDATE SET
+                    BestHints = MIN(COALESCE(BestHints, excluded.BestHints), excluded.BestHints),
+                    IsMissed = 0, LastSeen = excluded.LastSeen
+                """, [.int(wordId), .int(max(0, hintsUsed)), .int(seen)])
+        } else {
+            run("""
+                INSERT INTO \(table) (WordId, BestHints, IsMissed, LastSeen) VALUES (?, NULL, 1, ?)
+                ON CONFLICT (WordId) DO UPDATE SET IsMissed = 1, LastSeen = excluded.LastSeen
+                """, [.int(wordId), .int(seen)])
+        }
+    }
+
+    /// A random missed word (missed and not found since) matching `filter`, not in `excluding`.
+    /// Review dealing: missed words are already marked played, so the ordinary deal skips them.
+    func randomMissedWord(_ filter: WordFilter, excluding: Set<Int>) -> GameWord? {
+        let (predicate, values) = Self.predicate(filter)
+        let excluded = excluding.sorted()
+        let notIn = excluded.isEmpty ? "" : "AND Id NOT IN (\(Array(repeating: "?", count: excluded.count).joined(separator: ", ")))"
+        return fetchWords("""
+            SELECT \(Self.wordColumns) FROM \(words)
+            WHERE IsRetired = 0 AND IsAnswered = 0 AND \(predicate) \(notIn)
+              AND Id IN (SELECT WordId FROM \(progressTable(language)) WHERE IsMissed = 1)
+            ORDER BY RANDOM() LIMIT 1
+            """, values + excluded.map { .int($0) }).first
+    }
+
+    /// The My words list of `language`: live words found or missed, most recent first (words found before
+    /// 2.5 have no date and come last).
+    func myWords(language: Language) -> [MyWord] {
+        let table = "GameWords\(language.tableSuffix)"
+        let sql = """
+            SELECT w.Id, w.Word, w.Description, w.Translation, p.BestHints,
+                   COALESCE(p.IsMissed, 0) = 1 AND w.IsAnswered = 0, COALESCE(p.LastSeen, 0)
+            FROM \(table) AS w LEFT JOIN \(progressTable(language)) AS p ON p.WordId = w.Id
+            WHERE w.IsRetired = 0 AND (w.IsAnswered = 1 OR p.BestHints IS NOT NULL
+                                       OR (p.IsMissed = 1 AND w.IsAnswered = 0))
+            ORDER BY COALESCE(p.LastSeen, 0) DESC, w.Id DESC
+            """
+        do {
+            return try db.query(sql) { row in
+                let translation = row.string(3).trimmingCharacters(in: .whitespacesAndNewlines)
+                return MyWord(id: row.int(0), word: row.string(1), clue: row.string(2),
+                              translation: translation.isEmpty ? nil : translation,
+                              status: row.bool(5) ? .missed : .found(hints: row.optionalInt(4)))
+            }
+        } catch {
+            log.error("My words query failed: \(String(describing: error), privacy: .public)")
+            return []
+        }
+    }
+
+    /// Found / no hints / to review for `language`. "To review" counts the missed words this player can be dealt.
+    func myWordCounts(language: Language, includePro: Bool) -> MyWordCounts {
+        let table = "GameWords\(language.tableSuffix)"
+        let progress = progressTable(language)
+        let sql = """
+            SELECT COALESCE(SUM(w.IsAnswered = 1 OR p.BestHints IS NOT NULL), 0),
+                   COALESCE(SUM(p.BestHints = 0), 0),
+                   COALESCE(SUM(p.IsMissed = 1 AND w.IsAnswered = 0 AND (w.IsPro = 0 OR ?)), 0)
+            FROM \(table) AS w LEFT JOIN \(progress) AS p ON p.WordId = w.Id
+            WHERE w.IsRetired = 0
+            """
+        let rows = (try? db.query(sql, [.int(includePro ? 1 : 0)]) { row in
+            MyWordCounts(found: row.int(0), noHints: row.int(1), toReview: row.int(2))
+        }) ?? []
+        return rows.first ?? MyWordCounts()
+    }
+
+    // MARK: - iCloud sync (Phase 9)
+
+    /// This device's word progress of `language` (retired words included: their progress is kept too).
+    func progressSnapshot(language: Language) -> WordProgressSnapshot {
+        let table = "GameWords\(language.tableSuffix)"
+        let progress = progressTable(language)
+        var snapshot = WordProgressSnapshot()
+        do {
+            snapshot.cycle = try db.scalarInt("SELECT Cycle FROM ProgressCycle WHERE Language = ?",
+                                              [.int(language.rawValue)]) ?? 0
+            snapshot.answered = Set(try db.query("SELECT Id FROM \(table) WHERE IsAnswered = 1") { $0.int(0) })
+            for (id, hints) in try db.query("SELECT WordId, BestHints FROM \(progress) WHERE BestHints IS NOT NULL",
+                                            map: { ($0.int(0), $0.int(1)) }) {
+                snapshot.bestHints[id] = min(hints, WordProgressSnapshot.maxHints)
+            }
+            snapshot.missed = Set(try db.query("""
+                SELECT p.WordId FROM \(progress) AS p JOIN \(table) AS w ON w.Id = p.WordId
+                WHERE p.IsMissed = 1 AND w.IsAnswered = 0
+                """) { $0.int(0) })
+        } catch {
+            log.error("Progress snapshot failed: \(String(describing: error), privacy: .public)")
+        }
+        return snapshot
+    }
+
+    /// Applies a merged snapshot (`WordProgressSnapshot.merged`, which already contains this device's progress).
+    /// Only adds: found words, better hints and missed words; a higher cycle first clears this cycle's answers.
+    /// Ids this device doesn't have (newer content) are skipped by the joins and arrive with the content.
+    func applyProgress(_ snapshot: WordProgressSnapshot, language: Language, now: Date = Date()) {
+        let table = "GameWords\(language.tableSuffix)"
+        let progress = progressTable(language)
+        // Only the differences are written (a full set is a few thousand rows).
+        let local = progressSnapshot(language: language)
+        let isNewCycle = snapshot.cycle > local.cycle
+        let answered = isNewCycle ? snapshot.answered : snapshot.answered.subtracting(local.answered)
+        let hints = snapshot.bestHints.filter { id, value in (local.bestHints[id] ?? Int.max) > value }
+        let missed = snapshot.missed.subtracting(local.missed)
+        do {
+            try db.transaction {
+                if isNewCycle {
+                    _ = try db.execute("UPDATE \(table) SET IsAnswered = 0")
+                    _ = try db.execute("""
+                        INSERT INTO ProgressCycle (Language, Cycle) VALUES (?, ?)
+                        ON CONFLICT (Language) DO UPDATE SET Cycle = excluded.Cycle
+                        """, [.int(language.rawValue), .int(snapshot.cycle)])
+                }
+                for id in answered {
+                    _ = try db.execute("UPDATE \(table) SET IsAnswered = 1, IsPlayed = 1 WHERE Id = ? AND IsAnswered = 0",
+                                       [.int(id)])
+                    _ = try db.execute("UPDATE \(progress) SET IsMissed = 0 WHERE WordId = ?", [.int(id)])
+                }
+                for (id, value) in hints {
+                    _ = try db.execute("""
+                        INSERT INTO \(progress) (WordId, BestHints, IsMissed, LastSeen)
+                        SELECT Id, ?, 0, 0 FROM \(table) WHERE Id = ?
+                        ON CONFLICT (WordId) DO UPDATE SET
+                            BestHints = MIN(COALESCE(BestHints, excluded.BestHints), excluded.BestHints)
+                        """, [.int(value), .int(id)])
+                }
+                let seen = Int(now.timeIntervalSince1970)
+                for id in missed {
+                    // Missed elsewhere: comes back here too (marked played so the ordinary deal waits for review).
+                    _ = try db.execute("""
+                        INSERT INTO \(progress) (WordId, BestHints, IsMissed, LastSeen)
+                        SELECT Id, NULL, 1, ? FROM \(table) WHERE Id = ? AND IsAnswered = 0
+                        ON CONFLICT (WordId) DO UPDATE SET IsMissed = 1
+                        """, [.int(seen), .int(id)])
+                    _ = try db.execute("UPDATE \(table) SET IsPlayed = 1 WHERE Id = ? AND IsAnswered = 0", [.int(id)])
+                }
+            }
+        } catch {
+            log.error("Applying synced progress failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Best score per stored game length for `language` (Zen = -1).
+    func bestScores(language: Language) -> [Int: Int] {
+        let table = "GameScore\(language.tableSuffix)"
+        let rows = (try? db.query("SELECT GameDuration, MAX(Score) FROM \(table) WHERE GameDuration IS NOT NULL GROUP BY GameDuration") {
+            ($0.int(0), $0.int(1))
+        }) ?? []
+        return Dictionary(rows, uniquingKeysWith: { max($0, $1) })
+    }
+
+    /// Adds a score row for every synced best this device hasn't reached (scores are only ever added).
+    func applyBestScores(_ best: [Int: Int], language: Language) {
+        let table = "GameScore\(language.tableSuffix)"
+        let local = bestScores(language: language)
+        for (duration, score) in best where score > (local[duration] ?? 0) {
+            run("INSERT INTO \(table) (Score, GameDuration) VALUES (?, ?)", [.int(score), .int(duration)])
+        }
     }
 
     // MARK: - Daily Challenge (Phase 7)

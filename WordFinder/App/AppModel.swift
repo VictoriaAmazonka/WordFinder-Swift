@@ -19,6 +19,8 @@ final class AppModel {
     let daily: DailyService
     /// Rewarded and interstitial ads (Phase 8); never active for Premium players.
     let ads: AdsController
+    /// iCloud sync of scores, daily results and word progress (Phase 9).
+    let sync: SyncService
     let startupError: String?
 
     init(defaults: UserDefaults = .standard) {
@@ -46,6 +48,9 @@ final class AppModel {
         let alwaysCheck = true
         #else
         let alwaysCheck = false
+        #endif
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "wfWords") == "demo" { repository?.applyDebugWords() }
         #endif
         remoteContent = RemoteContentService(source: FirebaseContentSource.makeIfAvailable(),
                                              database: database,
@@ -83,6 +88,15 @@ final class AppModel {
                             policy: adPolicy, analytics: analytics,
                             isPro: { store.isPro }, entitlementsChecked: { store.hasCheckedEntitlements },
                             sessionCount: { paywallTriggers.sessionCount })
+        var cloudStore: (any CloudKeyValueStore)? = NSUbiquitousKeyValueStore.default
+        #if DEBUG
+        // Screenshots and UI checks never touch the developer's iCloud data.
+        if DebugLaunch.screen != nil { cloudStore = InMemoryKeyValueStore() }
+        #endif
+        let dailyService = daily
+        sync = SyncService(store: cloudStore,
+                           local: repository.map { AppSyncLocalData(repository: $0, daily: dailyService) },
+                           defaults: defaults, analytics: analytics)
         analytics.track(.appLaunched(isPro: store.isPro))
 
         // Anonymous sign-in runs in the background; startup never waits for it.

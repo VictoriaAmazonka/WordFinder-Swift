@@ -73,6 +73,9 @@ enum GameMode: Hashable, Sendable {
     case freeplay
     /// The Daily Challenge (Phase 7): five fixed words, a clock that counts up, never saved to the score tables.
     case daily(number: Int)
+    /// Review of missed words (Phase 9, My words): no clock, missed words only, never saved to the score
+    /// tables or rated. Ends when the missed words run out.
+    case review
 
     static let all: [GameMode] = [.freeplay, .timed(minutes: 10), .timed(minutes: 5), .timed(minutes: 2)]
 
@@ -86,6 +89,7 @@ enum GameMode: Hashable, Sendable {
         case .timed(let minutes): minutes
         case .freeplay: -1
         case .daily: -2
+        case .review: -3
         }
     }
 
@@ -93,7 +97,7 @@ enum GameMode: Hashable, Sendable {
     var seconds: Int? {
         switch self {
         case .timed(let minutes): minutes * 60
-        case .freeplay, .daily: nil
+        case .freeplay, .daily, .review: nil
         }
     }
 
@@ -134,7 +138,8 @@ struct GameResult: Hashable, Sendable {
     var extraSeconds: Int = 0
 
     var bestScore: Int { max(previousBest ?? 0, score) }
-    var isRecord: Bool { score > 0 && score > (previousBest ?? 0) }
+    /// Review games (Phase 9) are practice: never a record.
+    var isRecord: Bool { mode != .review && score > 0 && score > (previousBest ?? 0) }
     var hintsUsed: Int { words.reduce(0) { $0 + $1.hintsUsed } }
     /// Solved words with no hint (★★★).
     var noHintWords: Int { words.filter { $0.isSolved && $0.hintsUsed == 0 }.count }

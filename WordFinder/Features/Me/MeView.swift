@@ -69,6 +69,7 @@ struct MeView: View {
         .onChange(of: isPro) { refresh() }
         .onChange(of: settings.language) { refresh() }
         .onChange(of: app.remoteContent.contentRevision) { refresh() }
+        .onChange(of: app.sync.revision) { refresh() }
         .wfSheet(isPresented: $isPickingNickname) {
             NicknameSheet { isPickingNickname = false }
         }
@@ -283,8 +284,25 @@ struct MeView: View {
             }
             SettingsToggleRow(title: L10n.shellMeHaptics, isOn: $settings.vibrate)
                 .onChange(of: settings.vibrate) { app.feedback.tap() }
-            soonRow(L10n.shellMeICloudSync)
+            SettingsToggleRow(title: L10n.shellMeICloudSync, isOn: syncBinding)
+            if app.sync.isEnabled && !app.sync.isAccountAvailable {
+                Text(L10n.meSyncNoAccount)
+                    .textStyle(.footnoteRegular)
+                    .foregroundStyle(Ink.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+            }
         }
+    }
+
+    /// Me → iCloud sync (Phase 9): scores, streaks and word progress through iCloud; off keeps everything local.
+    private var syncBinding: Binding<Bool> {
+        Binding(get: { app.sync.isEnabled }, set: { isOn in
+            app.feedback.tap()
+            app.sync.isEnabled = isOn
+        })
     }
 
     /// Me → Daily reminder: on asks for notification permission (if never asked) and schedules the reminders.

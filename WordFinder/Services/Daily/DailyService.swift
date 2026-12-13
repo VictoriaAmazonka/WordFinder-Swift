@@ -226,6 +226,28 @@ final class DailyService {
         return daily
     }
 
+    // MARK: - iCloud sync (Phase 9)
+
+    /// Adds results and freezes from another device (`SyncSnapshot.merged`: on time first, then the earlier
+    /// finish; freezes are a union). Synced results are never sent to the daily board again.
+    func mergeSynced(results incoming: [Int: DailyResult], frozen incomingFrozen: Set<Int>) {
+        var merged = results
+        for (number, result) in incoming {
+            merged[number] = merged[number].map { SyncSnapshot.preferred($0, result) } ?? result
+        }
+        let mergedFrozen = frozen.union(incomingFrozen)
+        guard merged != results || mergedFrozen != frozen else { return }
+        if merged != results {
+            results = merged
+            save()
+        }
+        if mergedFrozen != frozen {
+            frozen = mergedFrozen
+            defaults.set(frozen.sorted(), forKey: Keys.frozen)
+        }
+        revision += 1
+    }
+
     // MARK: - Streak freeze (Premium)
 
     /// Premium: if yesterday was missed and the streak before it is alive, one freeze a week bridges it.

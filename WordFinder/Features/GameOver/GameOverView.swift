@@ -45,7 +45,7 @@ struct GameOverView: View {
                     Spacer()
                     IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.gameOverClose, iconWeight: .bold) {
                         app.feedback.tap()
-                        leave { router.popToRoot() }
+                        leave(close)
                     }
                 }
                 .frame(height: 44)
@@ -81,7 +81,7 @@ struct GameOverView: View {
             .padding(.horizontal, Ink.Space.screenFocused)
             .frame(maxWidth: 500)
         }
-        .onSwipeBack { leave { router.popToRoot() } }
+        .onSwipeBack { leave(close) }
         .onAppear(perform: refresh)
         .onChange(of: isPro) { refresh() }
         .task { await celebrate() }
@@ -113,6 +113,19 @@ struct GameOverView: View {
                 isShowingNoWords = false
             }
         }
+    }
+
+    /// Back to Home, or to My words after a review game (Phase 9).
+    private func close() {
+        router.popToRoot()
+        if result.mode == .review { router.tab = .words }
+    }
+
+    /// Play again: the same mode; after a review game with no missed words left, the last Quick play mode.
+    private var playAgainMode: GameMode {
+        guard result.mode == .review, let repository = app.repository else { return result.mode }
+        let left = repository.myWordCounts(language: app.settings.language, includePro: app.store.isPro).toReview
+        return left > 0 ? .review : app.settings.lastMode
     }
 
     /// Leaving Game over is the "between games" moment (Phase 8): the tracking explainer after the 2nd game,
@@ -228,7 +241,8 @@ struct GameOverView: View {
 
             Button(L10n.gameOverPlayAgainButton) {
                 app.feedback.tap()
-                leave { router.startGame(result.mode) }
+                let mode = playAgainMode
+                leave { router.startGame(mode) }
             }
             .buttonStyle(.primary(size: .large))
         }

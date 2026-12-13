@@ -53,6 +53,8 @@ struct AppShell: View {
                 showSoftPaywallIfDue()
                 app.checkForNewWords()
                 app.daily.refreshDay()
+                app.sync.start()
+                app.sync.syncNow()
                 Task { await app.daily.updateReminders() }
                 Task { await app.ads.prepare() }
             case .background:

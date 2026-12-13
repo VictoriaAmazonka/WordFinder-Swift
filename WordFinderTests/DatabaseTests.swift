@@ -144,7 +144,7 @@ struct DatabaseTests {
             try db.setUserVersion(3)
         }
         let db = try open().database
-        #expect(db.userVersion == 4)
+        #expect(db.userVersion == Migrations.latestVersion)
         for language in Language.allCases {
             let repo = GameRepository(database: db) { language }
             #expect(repo.freeCategoryIds() == [5, 8, 9, 18, 24])

@@ -33,6 +33,8 @@ a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the rin
 Ads: `-wfFakeAds YES` (fake ad, always loaded, no SDK/consent; add `-Ads.Holdout '<false/>'`) shows the Out-of-hints video
 button with `-wfScreen outOfHints`; `-wfScreen extraTime` (the "+30 s" offer), `-wfScreen trackingExplainer` (Game over + the
 tracking explainer). Without `-wfFakeAds` the simulator runs the real SDK with Google's test ads and UMP's demo messages.
+My words: `-wfWords demo` fills the word history in both languages (142 found, 11 missed; writes to the simulator's database) for
+`-wfScreen words` / `-wfScreen me`. Any `-wfScreen` run syncs with an in-memory store, never the developer's iCloud.
 
 ## Layout
 
@@ -41,19 +43,22 @@ tracking explainer). Without `-wfFakeAds` the simulator runs the real SDK with G
 | `WordFinder/Core/Grid` | `WordFitter`, `LetterGrid`, seedable RNG (`WordFitter.swift`) |
 | `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
 | `WordFinder/Core/Daily` | `DailyPuzzle.swift`: `DailyCalendar` (day numbers), `DailyPicker` (shared pick + seed), `DailyDocument`, `DailyPuzzle` (seeded boards), `DailyResult`, `DailyStreak` |
-| `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult`, `CategorySummary`; `GameSetup.swift` (`GridSize`, `GameSetup`, `SetupLocks`, `WordFilter`) |
-| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 4), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
+| `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult`, `CategorySummary`; `GameSetup.swift` (`GridSize`, `GameSetup`, `SetupLocks`, `WordFilter`); `WordProgress.swift` (`MyWord`, `MyWordCounts`) |
+| `WordFinder/Core/Sync` | `SyncSnapshot.swift`: `WordProgressSnapshot`, `SyncSnapshot` (merge rules), `SyncCodec` (key-value encoding, bitsets) |
+| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 5), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics`, `RemoteContentService` (new words from Firebase) |
+| `WordFinder/Services/Sync` | `SyncService` (iCloud key-value sync, `app.sync`), `CloudKeyValueStore` protocol, `AppSyncLocalData`, `InMemoryKeyValueStore` |
 | `WordFinder/Services/Daily` | `DailyService` (today's puzzle, results, streak and freeze, reminders), `DailyReminders` (plan + `UNUserNotificationCenter`) |
 | `WordFinder/Services/Ads` | `AdService` (SDK boundary) + consent/tracking/config protocols, `AdPolicy` (pacing, caps, holdout), `AdsController` (`app.ads`), `AdMobAdService` (+ `UMPConsentProvider`, `SystemTrackingAuthorizer`, DEBUG `DebugAdService`) |
+| `Config/WordFinder.entitlements` | iCloud key-value store (`com.apple.developer.ubiquity-kvstore-identifier`) |
 | `Config/WordFinder-Info.plist` | Info.plist keys merged into the generated one: `GADApplicationIdentifier`, ad unit IDs (from `ADMOB_*` build settings), `SKAdNetworkItems` |
 | `WordFinder/Services/Leaderboard` | `LeaderboardService` (submit, boards, nickname, delete), `LeaderboardSource` protocol and models, `NicknamePolicy` (format + EN/UK profanity), `DebugLeaderboardSource` (DEBUG fake boards) |
 | `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily (screen, share card, archive and daily board sheets), Ads ("+30 s" offer, tracking explainer), Words, HowToPlay, Leaderboard (board sheet, nickname picker, Game over rank row) |
 | `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`, `Motion+Leaderboard.swift`, `Motion+Daily.swift`), `Components/`, `DesignSystemGallery.swift` |
 | `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs), `FirebaseLeaderboardSource` (boards, nickname, callables over HTTPS), `FirebaseDailySource` (`daily/{n}`), `FirebaseAdConfigSource` (Remote Config ad switches) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk), `Profanity.json` + `Handles.json` (copies of `functions/data/`) |
-| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard, Daily, Ads tests |
+| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard, Daily, Ads, WordProgress (history, review, sync) tests |
 | `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
 | `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish`, `daily` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
 | `firebase/`, `firebase.json` | Firestore and Storage security rules, Firestore indexes, emulator rules tests (`firebase/tests`) |
@@ -105,6 +110,11 @@ tracking explainer). Without `-wfFakeAds` the simulator runs the real SDK with G
   `Ads.LastInterstitialAt`, `Ads.RewardedHints`, `Ads.RewardedHintsDate`, `Ads.TrackingAsked` (`AdPolicy.Key`) are stored:
   never rename them. `AdPlacement` raw values (`out_of_hints`, `extra_time`, `between_games`) and the Remote Config names
   `ads_enabled`, `interstitial_every_n_games`, `rewarded_daily_cap` are analytics/console contracts: never rename them.
+- **iCloud sync** (Phase 9): merges only ever add progress (unions, maxima, minima; see `SyncSnapshot.swift`); never write a
+  rule that removes found words, scores or daily results. The `UserDefaults` key `Sync.Enabled` (`SyncService.Keys`) and the
+  iCloud key-value keys `Sync.v1.Words.0`, `Sync.v1.Words.1`, `Sync.v1.Scores`, `Sync.v1.Daily` (`SyncCodec.Key`) are stored:
+  never rename them; a format change gets new `Sync.v2.*` keys and keeps reading v1. Word history lives in `WordProgress{suffix}`
+  and `ProgressCycle` (schema v5), never in the content tables. `GameMode.review` (`storedDuration` -3) is never stored or rated.
 - **Game setup** (Phase 5) is stored under `GameSetup.Category` (absent = all words), `GameSetup.Difficulty`,
   `GameSetup.Grid` and `GameSetup.LastMode` (`AppSettings.SetupKey`): never rename them.
 
@@ -442,7 +452,35 @@ table already lists it). Premium players never see an ad, and nothing loads an a
 - **Done when:** rewarded hint works end to end in TestFlight with AdMob test ad units, and
   Premium users get zero ad requests (verified in AdMob request logs).
 
-### Phase 9: Learning mode, Me screen, sync (≈1.5 weeks) → release 2.5
+### Phase 9: Learning mode, Me screen, sync (≈1.5 weeks) → release 2.5 — done in code (needs the iCloud step below and a two-device check)
+Result: My words per mockup (`Features/Words`): EN/UA list switch, found / no hints / to review counts, "Review N missed words"
+card (starts `GameMode.review`), search (word, clue, translation), word rows with stars or "Missed", the translation from the
+`Translation` column ("UA · лінгвіст") and "Look it up" (`UIReferenceLibraryViewController` sheet). Schema v5: `WordProgress{suffix}`
+(`WordId`, `BestHints`, `IsMissed`, `LastSeen`) and `ProgressCycle` (`Language`, `Cycle`). Me: the iCloud sync switch replaces its
+"Soon" row (with a note when no iCloud account is signed in); everything else was already per mockup (the reminder stays a switch,
+"Theme & tiles" stays "Soon" until Phase 10). iCloud sync (`SyncService`, `NSUbiquitousKeyValueStore`, entitlement in
+`Config/WordFinder.entitlements`): word progress and history of both languages, best scores, daily results and streak freezes,
+four keys of ≈ 5 KB per language plus ≈ 70 bytes per daily result. Open: the developer-portal step, a real two-device test (the
+simulator has no iCloud account), and the App Privacy label needs no change (the data stays in the player's iCloud).
+Console / Xcode steps: in Certificates, Identifiers & Profiles enable **iCloud** (key-value storage is enough, no container) on the
+App ID `com.seniuk.wordfinder`, or let Xcode's automatic signing add it from the entitlements file on the next device/archive build.
+Then on two devices with the same Apple ID: play on one, open the other (sync runs on launch, foreground, after each game and on
+iCloud's change notification; delivery can take a minute).
+Conventions from Phase 9:
+- Word history: `GameEngine` calls `recordOutcome(wordId:solved:hintsUsed:)` (a `GameDataSource` requirement with a no-op default) on
+  every solve, skip and touched word at game end (Daily too). "Found" = `IsAnswered` or a recorded solve (`BestHints` not null, so the
+  list survives `resetAnswered`); words found before 2.5 show "Found" with no stars. "Missed" = `IsMissed = 1 AND IsAnswered = 0`.
+- Review dealing: missed words stay `IsPlayed = 1`; Quick play deals a missed word from an earlier game every `GameEngine.reviewEvery`
+  (5) words within the chosen category (any difficulty); `GameMode.review` deals only missed words (Premium access and board size
+  respected) and ends when they run out; no clock, no score row, no record, no rating. Game over after a review closes to My words.
+- Sync merge (`SyncSnapshot.merged`): found-this-cycle set = union, unless one side has a higher `ProgressCycle` (it found every
+  word and started over: its set wins); best hints = min (capped at 2); missed = union minus found; best scores = max per language and
+  length (applied by adding a score row); daily result per day = on time first, then the earlier finish; freezes = union.
+  Each sync reads the four keys, merges, applies what is new locally and writes only changed keys.
+- Strings in `App/L10n+Words.swift` (`Words.*`) and `App/L10n+Me.swift` (`Me.*`, newer Me strings).
+- Analytics: `word_looked_up(lang)`, `review_started(count)`, `sync_enabled(enabled)`, `sync_applied`; review games log
+  `game_started`/`game_finished` with `mode = -3`.
+Original plan:
 - My words screen: found/no-hint/missed counts, review missed words (come back sooner),
   EN↔UA translation, "Look it up" via `UIReferenceLibraryViewController`.
 - Me screen: Premium/Founder card, best scores per mode, settings (language, theme & tiles, reminder,

@@ -13,6 +13,15 @@ protocol GameDataSource: AnyObject {
     func setAnswered(wordId: Int, _ value: Bool)
     func bestScore(duration: Int) -> Int?
     func addScore(_ score: Int, duration: Int)
+    /// My words (Phase 9): how a dealt word ended (solved with `hintsUsed` hints, or missed).
+    func recordOutcome(wordId: Int, solved: Bool, hintsUsed: Int)
+    /// Review (Phase 9): a random missed word (missed, not found since) matching `filter`, not in `excluding`.
+    func randomMissedWord(_ filter: WordFilter, excluding: Set<Int>) -> GameWord?
+}
+
+extension GameDataSource {
+    func recordOutcome(wordId: Int, solved: Bool, hintsUsed: Int) {}
+    func randomMissedWord(_ filter: WordFilter, excluding: Set<Int>) -> GameWord? { nil }
 }
 
 /// How a word left the screen. Carried by `.correctWord` and `.wordSkipped`, so the view can keep
@@ -70,6 +79,9 @@ struct Tile: Identifiable, Equatable {
 final class GameEngine {
     /// The classic board side (5×5).
     static let defaultGridSize = GridSize.regular.side
+    /// Quick play deals a missed word (from an earlier game) every this many words, so missed words come back
+    /// sooner than the rest (Phase 9). Review games deal only missed words.
+    static let reviewEvery = 5
     let hintPenaltySeconds = 5
 
     /// Category, difficulty and board size of this game (Phase 5).
@@ -116,6 +128,10 @@ final class GameEngine {
     @ObservationIgnored private var makeBoard: (String, [String], Language, Int) -> [PlacedLetter]
     /// True once the player selected a letter or used a hint on the current word.
     @ObservationIgnored private var isCurrentWordTouched = false
+    /// Ids dealt this game: a word missed in this game never comes back in the same game.
+    @ObservationIgnored private var dealtIds: Set<Int> = []
+    /// Words dealt since the last missed word came back (Quick play).
+    @ObservationIgnored private var wordsSinceReview = 0
 
     init(data: any GameDataSource,
          hints: HintPolicy,
@@ -193,6 +209,8 @@ final class GameEngine {
         penaltySeconds = 0
         extraSeconds = 0
         isAwaitingExtraTime = false
+        dealtIds = []
+        wordsSinceReview = 0
         nextWord()
         guard !isOver else { return }
         timer.start(seconds: mode.seconds)
@@ -210,7 +228,7 @@ final class GameEngine {
             return
         }
         var word = dealWord()
-        if word == nil, data.resetPlayed() > 0 {
+        if word == nil, mode != .review, data.resetPlayed() > 0 {
             word = dealWord()
         }
         guard let word else {
@@ -218,6 +236,7 @@ final class GameEngine {
             return
         }
         data.setPlayed(wordId: word.id, true)
+        dealtIds.insert(word.id)
         guessWord = word
         slots = []
         hintedTile = nil
@@ -237,6 +256,7 @@ final class GameEngine {
         timer.stop()
         if isCurrentWordTouched, !guessWord.word.isEmpty {
             roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false))
+            data.recordOutcome(wordId: guessWord.id, solved: false, hintsUsed: hintsUsedThisWord)
             isCurrentWordTouched = false
         }
         let elapsed: Int
@@ -246,9 +266,9 @@ final class GameEngine {
             elapsed = timer.elapsedSeconds + penaltySeconds
         }
         // Read the best score before saving this one, so a new record can be detected.
-        // Daily results are kept by `DailyService`, never in the score tables.
+        // Daily results are kept by `DailyService` and review games are practice: never in the score tables.
         var previousBest: Int?
-        if daily == nil {
+        if daily == nil, mode != .review {
             previousBest = data.bestScore(duration: mode.storedDuration)
             data.addScore(score, duration: mode.storedDuration)
         }
@@ -366,6 +386,7 @@ final class GameEngine {
         let outcome = WordOutcome(word: guessWord.word, isSolved: false, hintsUsed: hintsUsedThisWord,
                                   path: answerPath, letters: tiles.map(\.letter))
         roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false))
+        data.recordOutcome(wordId: guessWord.id, solved: false, hintsUsed: hintsUsedThisWord)
         isCurrentWordTouched = false
         onEvent?(.wordSkipped(outcome))
         guard !isOver else { return }
@@ -408,7 +429,24 @@ final class GameEngine {
         wordSerial += 1
     }
 
+    /// Review games: missed words only (any category and difficulty this player can be dealt on this board).
+    /// Quick play: every `reviewEvery`-th word is a missed word from an earlier game when one fits the
+    /// setup, else an unplayed word (widening per `WordFilter.fallbacks`).
     private func dealWord() -> GameWord? {
+        if mode == .review {
+            let filter = WordFilter(includePro: wordFilter.includePro, maxLength: wordFilter.maxLength)
+            return data.randomMissedWord(filter, excluding: dealtIds)
+        }
+        wordsSinceReview += 1
+        if wordsSinceReview >= Self.reviewEvery {
+            // The chosen category stays (any difficulty in it); without one, any missed word that fits.
+            for filter in wordFilter.fallbacks.prefix(2) {
+                if let word = data.randomMissedWord(filter, excluding: dealtIds) {
+                    wordsSinceReview = 0
+                    return word
+                }
+            }
+        }
         for filter in wordFilter.fallbacks {
             if let word = data.randomUnplayedWord(filter) { return word }
         }
@@ -441,6 +479,7 @@ final class GameEngine {
         if isAnswerCorrect {
             score += 1
             data.setAnswered(wordId: guessWord.id, true)
+            data.recordOutcome(wordId: guessWord.id, solved: true, hintsUsed: hintsUsedThisWord)
             let outcome = WordOutcome(word: guessWord.word, isSolved: true, hintsUsed: hintsUsedThisWord,
                                       path: selectedPath, letters: tiles.map(\.letter))
             roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: true))

@@ -51,6 +51,14 @@ enum AnalyticsEvent: Equatable {
     case adFailed(format: AdFormat, reason: String)
     /// Ads group of a free player (sent at launch): `holdout` = the 10 % no-ads group. Also the `ads_holdout` user property.
     case adsGroup(holdout: Bool)
+    /// My words (Phase 9): "Look it up" opened the system dictionary for a word (`lang`: word language).
+    case wordLookedUp(language: Language)
+    /// A review game of missed words started from My words (`count`: missed words waiting).
+    case reviewStarted(count: Int)
+    /// Me → iCloud sync switched on or off.
+    case syncEnabled(Bool)
+    /// iCloud sync brought progress from another device to this one.
+    case syncApplied
 
     var name: String {
         switch self {
@@ -87,6 +95,10 @@ enum AnalyticsEvent: Equatable {
         case .adRewardGranted: "ad_reward_granted"
         case .adFailed: "ad_failed"
         case .adsGroup: "ads_group"
+        case .wordLookedUp: "word_looked_up"
+        case .reviewStarted: "review_started"
+        case .syncEnabled: "sync_enabled"
+        case .syncApplied: "sync_applied"
         }
     }
 
@@ -119,6 +131,9 @@ enum AnalyticsEvent: Equatable {
         case .adRewardGranted(let placement): ["source": placement.rawValue]
         case .adFailed(let format, let reason): ["type": format.rawValue, "reason": reason]
         case .adsGroup(let holdout): ["holdout": "\(holdout)"]
+        case .wordLookedUp(let language): ["lang": language.boardCode]
+        case .reviewStarted(let count): ["count": "\(count)"]
+        case .syncEnabled(let enabled): ["enabled": "\(enabled)"]
         default: [:]
         }
     }
@@ -154,6 +169,9 @@ enum AnalyticsEvent: Equatable {
         case .adRewardGranted(let placement): ["source": .string(placement.rawValue)]
         case .adFailed(let format, let reason): ["type": .string(format.rawValue), "reason": .string(String(reason.prefix(100)))]
         case .adsGroup(let holdout): ["holdout": .bool(holdout)]
+        case .wordLookedUp(let language): ["lang": .string(language.boardCode)]
+        case .reviewStarted(let count): ["count": .int(count)]
+        case .syncEnabled(let enabled): ["enabled": .bool(enabled)]
         default: [:]
         }
     }

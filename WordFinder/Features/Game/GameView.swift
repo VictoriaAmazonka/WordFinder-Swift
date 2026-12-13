@@ -91,10 +91,12 @@ struct GameView: View {
             app.ads.gameFinished(result.mode)
             if let daily {
                 app.daily.record(result, puzzle: daily, leaderboard: app.leaderboard)
+                app.sync.syncNow()
                 router.finishDaily()
                 return
             }
             app.leaderboard.submitIfEligible(result, language: app.settings.language)
+            app.sync.syncNow()
             router.showGameOver(result)
         }
         .onChange(of: engine?.secondsLeft) { _, seconds in
@@ -241,6 +243,16 @@ struct GameView: View {
                                 insertion: .move(edge: .bottom).combined(with: .opacity),
                                 removal: .move(edge: .top).combined(with: .opacity)))
                     }
+                } else if engine.mode == .review {
+                    // Review of missed words (Phase 9): no clock, like Zen.
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Ink.ember)
+                        .accessibilityHidden(true)
+                    Text(L10n.wordsReviewMode)
+                        .textStyle(.cardTitle)
+                        .foregroundStyle(Ink.text)
+                        .lineLimit(1)
                 } else if engine.mode.isFreeplay {
                     Image(systemName: "infinity")
                         .font(.system(size: 18, weight: .bold))
@@ -665,7 +677,7 @@ struct GameView: View {
         boardMotion = .drop
         self.engine = engine
         app.analytics.track(.gameStarted(mode: mode))
-        if daily == nil {
+        if daily == nil, mode != .review {
             app.analytics.track(.gameSetup(setup))
             app.settings.lastMode = mode
         }

@@ -19,6 +19,7 @@ struct GameOverSummary {
     }
 
     var bestNote: BestNote {
+        if result.mode == .review { return .none }
         if result.isRecord {
             let previous = result.previousBest ?? 0
             return previous > 0 ? .previousBest(previous) : .firstRecord
@@ -30,7 +31,8 @@ struct GameOverSummary {
     var subtitle: String {
         let found = switch result.mode {
         case .timed(let minutes): L10n.gameOverWordsTimed(score: result.score, minutes: minutes)
-        case .freeplay, .daily: L10n.gameOverWordsFreeplay(score: result.score) // daily games end on the Daily tab
+        // Daily games end on the Daily tab; review games (Phase 9) have no best.
+        case .freeplay, .daily, .review: L10n.gameOverWordsFreeplay(score: result.score)
         }
         let note: String? = switch bestNote {
         case .previousBest(let score): L10n.gameOverPreviousBest(score: score)
@@ -90,7 +92,7 @@ struct GameOverSummary {
     var shareText: String {
         let headline = switch result.mode {
         case .timed(let minutes): L10n.gameOverShareTimed(score: result.score, minutes: minutes)
-        case .freeplay, .daily: L10n.gameOverShareFreeplay(score: result.score)
+        case .freeplay, .daily, .review: L10n.gameOverShareFreeplay(score: result.score)
         }
         var lines = [headline]
         if result.isRecord { lines.append(L10n.gameOverShareNewBest) }
@@ -103,6 +105,7 @@ struct GameOverSummary {
         switch result.mode {
         case .timed(let minutes): L10n.gameOverShareMinutes(minutes)
         case .freeplay, .daily: L10n.gameOverShareFreeplayMode
+        case .review: L10n.wordsReviewMode
         }
     }
 }

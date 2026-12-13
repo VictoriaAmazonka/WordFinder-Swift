@@ -4,7 +4,7 @@ import Foundation
 /// Version 1 is the MAUI schema with Ukrainian tables, so a database the MAUI app left behind
 /// starts at 1 (or 0 if it predates Ukrainian).
 enum Migrations {
-    static let latestVersion = 4
+    static let latestVersion = 5
 
     static func migrate(_ db: SQLiteDatabase) throws {
         let current = db.userVersion
@@ -26,6 +26,35 @@ enum Migrations {
             try addCategoryFreeFlag(db)
             try db.setUserVersion(4)
         }
+        if current < 5 {
+            try addWordProgressTables(db)
+            try db.setUserVersion(5)
+        }
+    }
+
+    /// Phase 9 (My words, iCloud sync): per-word history next to the content tables, so content updates
+    /// (`ContentSync`, remote packs) never touch it. `IsPlayed`/`IsAnswered` stay where they are.
+    /// - `WordProgress{suffix}`: `BestHints` = fewest hints on a solve (`NULL` = never solved since 2.5),
+    ///   `IsMissed` = skipped or left unsolved and not solved since (the review list), `LastSeen` = Unix seconds.
+    /// - `ProgressCycle`: per language, how many times the player found every word and the list started over
+    ///   (`resetAnswered`); iCloud sync lets the higher cycle win so a restart is not undone by another device.
+    private static func addWordProgressTables(_ db: SQLiteDatabase) throws {
+        for language in Language.allCases {
+            let table = "WordProgress\(language.tableSuffix)"
+            try db.execute("""
+                CREATE TABLE IF NOT EXISTS \(table) (
+                    WordId INTEGER NOT NULL PRIMARY KEY,
+                    BestHints INTEGER NULL,
+                    IsMissed INTEGER NOT NULL DEFAULT 0,
+                    LastSeen INTEGER NOT NULL DEFAULT 0)
+                """)
+            try db.execute("CREATE INDEX IF NOT EXISTS IX_\(table)_IsMissed ON \(table) (IsMissed)")
+        }
+        try db.execute("""
+            CREATE TABLE IF NOT EXISTS ProgressCycle (
+                Language INTEGER NOT NULL PRIMARY KEY,
+                Cycle INTEGER NOT NULL DEFAULT 0)
+            """)
     }
 
     /// Phase 5: `IsFree` on the category tables (the 5 categories open to free players, from
