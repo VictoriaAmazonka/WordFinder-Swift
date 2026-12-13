@@ -11,3 +11,7 @@ GoogleService-Info.plist
 serviceAccount*.json
 .env
 .env.*
+
+# SQLite side files (never commit)
+*.db-shm
+*.db-wal

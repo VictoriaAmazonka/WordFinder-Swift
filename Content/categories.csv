@@ -1,0 +1,34 @@
+id,name_en,name_uk,is_free
+1,Music,Музика,0
+2,Hobbies,Хобі,0
+4,Vegetables,Овочі,0
+5,Fruits & Berries,Фрукти та ягоди,1
+6,Musical Instruments,Музичні інструменти,0
+7,Travel,Подорожі,0
+8,Nature,Природа,1
+9,Home,Дім,1
+12,City,Місто,0
+13,Professions,Професії,0
+14,Cars,Автомобілі,0
+15,Books & Literature,Книги й література,0
+16,Sport,Спорт,0
+17,Countries,Країни,0
+18,Food & Drinks,Їжа й напої,1
+19,Kitchen,Кухня,0
+20,Technology,Технології,0
+21,Theatre & Dance,Театр і танець,0
+22,Transport,Транспорт,0
+23,Weather,Погода,0
+24,Animals,Тварини,1
+25,Art,Мистецтво,0
+26,Clothes,Одяг,0
+27,School,Школа,0
+29,Cities,Міста,0
+30,Science,Наука,0
+31,Space,Космос,0
+32,Body & Health,Тіло й здоров'я,0
+33,History,Історія,0
+34,Business & Money,Бізнес і гроші,0
+35,Myths & Magic,Міфи й магія,0
+36,Feelings & Character,Почуття й характер,0
+37,Society,Суспільство,0

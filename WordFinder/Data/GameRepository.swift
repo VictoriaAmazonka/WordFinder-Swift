@@ -26,12 +26,12 @@ final class GameRepository: GameDataSource {
     func randomUnplayedWord(includePro: Bool) -> GameWord? {
         fetchWords("""
             SELECT \(Self.wordColumns) FROM \(words)
-            WHERE IsPlayed = 0 AND (IsPro = 0 OR ?) ORDER BY RANDOM() LIMIT 1
+            WHERE IsPlayed = 0 AND IsRetired = 0 AND (IsPro = 0 OR ?) ORDER BY RANDOM() LIMIT 1
             """, [.int(includePro ? 1 : 0)]).first
     }
 
     func randomWords(count: Int) -> [GameWord] {
-        fetchWords("SELECT \(Self.wordColumns) FROM \(words) ORDER BY RANDOM() LIMIT ?", [.int(count)])
+        fetchWords("SELECT \(Self.wordColumns) FROM \(words) WHERE IsRetired = 0 ORDER BY RANDOM() LIMIT ?", [.int(count)])
     }
 
     func setPlayed(wordId: Int, _ value: Bool) {
@@ -116,8 +116,9 @@ final class GameRepository: GameDataSource {
         }
     }
 
+    /// Counts live words only: retired words keep their progress but are never dealt or counted.
     private func count(_ predicate: String, _ values: [SQLiteDatabase.Value] = []) -> Int {
-        (try? db.scalarInt("SELECT COUNT(*) FROM \(words) WHERE \(predicate)", values)) ?? 0
+        (try? db.scalarInt("SELECT COUNT(*) FROM \(words) WHERE IsRetired = 0 AND \(predicate)", values)) ?? 0
     }
 
     @discardableResult

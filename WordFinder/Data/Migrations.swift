@@ -4,7 +4,7 @@ import Foundation
 /// Version 1 is the MAUI schema with Ukrainian tables, so a database the MAUI app left behind
 /// starts at 1 (or 0 if it predates Ukrainian).
 enum Migrations {
-    static let latestVersion = 2
+    static let latestVersion = 3
 
     static func migrate(_ db: SQLiteDatabase) throws {
         let current = db.userVersion
@@ -17,6 +17,30 @@ enum Migrations {
         if current < 2 {
             try addScoreTables(db)
             try db.setUserVersion(2)
+        }
+        if current < 3 {
+            try addContentColumns(db)
+            try db.setUserVersion(3)
+        }
+    }
+
+    /// Columns added with the 2.x word content (Phase 3). The bundled database already has them,
+    /// so each one is added only when missing.
+    static let contentColumns: [(name: String, definition: String)] = [
+        ("EasierClue", "TEXT NULL"),                     // simpler clue (learning mode, "easier clue" hint)
+        ("Translation", "TEXT NULL"),                    // the word in the other language
+        ("AddedInVersion", "INTEGER NULL"),              // content version that first shipped the word
+        ("IsDaily", "INTEGER NOT NULL DEFAULT 0"),       // reserved for the Daily Challenge pool
+        ("IsRetired", "INTEGER NOT NULL DEFAULT 0"),     // kept for progress, never dealt again
+    ]
+
+    private static func addContentColumns(_ db: SQLiteDatabase) throws {
+        for language in Language.allCases {
+            let table = "GameWords\(language.tableSuffix)"
+            let existing = Set(try db.query("SELECT name FROM pragma_table_info(?)", [.text(table)]) { $0.string(0) })
+            for column in contentColumns where !existing.contains(column.name) {
+                try db.execute("ALTER TABLE \(table) ADD COLUMN \(column.name) \(column.definition)")
+            }
         }
     }
 
@@ -59,8 +83,10 @@ enum Migrations {
 }
 
 /// Brings word content up to date with the bundled database while keeping the player's
-/// progress (`IsPlayed`, `IsAnswered`). New words are added, clue text and flags of existing
-/// words are refreshed. This is how new word packs reach existing players with an app update.
+/// progress (`IsPlayed`, `IsAnswered`). Words are upserted by `Id`: new words are added, the text and
+/// flags of existing words are refreshed, and nothing is deleted (a word leaves the game through
+/// `IsRetired`). Categories the bundle no longer has are removed. This is how new word packs reach
+/// existing players with an app update; the source of truth is `Content/*.csv` (`Tools/wordgen`).
 enum ContentSync {
     static func sync(_ db: SQLiteDatabase, bundledDatabasePath: String) throws {
         try db.execute("ATTACH DATABASE ? AS bundle", [.text(bundledDatabasePath)])
@@ -79,15 +105,22 @@ enum ContentSync {
                     FROM bundle.\(categories) AS b WHERE m.Id = b.Id
                     """)
                 try db.execute("""
-                    INSERT OR IGNORE INTO main.\(words)
-                        (Id, Word, Description, IsPlayed, IsAnswered, IsPro, CategoryId, Complexity)
-                    SELECT Id, Word, Description, 0, 0, IsPro, CategoryId, Complexity FROM bundle.\(words)
+                    INSERT INTO main.\(words)
+                        (Id, Word, Description, IsPlayed, IsAnswered, IsPro, CategoryId, Complexity,
+                         EasierClue, Translation, AddedInVersion, IsDaily, IsRetired)
+                    SELECT Id, Word, Description, 0, 0, IsPro, CategoryId, Complexity,
+                           EasierClue, Translation, AddedInVersion, IsDaily, IsRetired
+                    FROM bundle.\(words) WHERE true
+                    ON CONFLICT (Id) DO UPDATE SET
+                        Word = excluded.Word, Description = excluded.Description, IsPro = excluded.IsPro,
+                        CategoryId = excluded.CategoryId, Complexity = excluded.Complexity,
+                        EasierClue = excluded.EasierClue, Translation = excluded.Translation,
+                        AddedInVersion = excluded.AddedInVersion, IsDaily = excluded.IsDaily,
+                        IsRetired = excluded.IsRetired
                     """)
                 try db.execute("""
-                    UPDATE main.\(words) AS m
-                    SET Word = b.Word, Description = b.Description, IsPro = b.IsPro,
-                        CategoryId = b.CategoryId, Complexity = b.Complexity
-                    FROM bundle.\(words) AS b WHERE m.Id = b.Id
+                    DELETE FROM main.\(categories)
+                    WHERE Id NOT IN (SELECT Id FROM bundle.\(categories))
                     """)
             }
         }
