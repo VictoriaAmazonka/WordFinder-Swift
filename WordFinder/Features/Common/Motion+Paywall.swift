@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Paywall motion (CLAUDE.md Motion table, "Paywall"): the gold "BUY ONCE" tiles assemble on appear
+/// Paywall motion (CLAUDE.md Motion rules, "Paywall"): the gold "BUY ONCE" tiles assemble on appear
 /// and the buy button has a slow shimmer. Reduce Motion: tiles fade in together, no shimmer loop.
 extension Motion {
     /// Delay between two header tiles assembling.

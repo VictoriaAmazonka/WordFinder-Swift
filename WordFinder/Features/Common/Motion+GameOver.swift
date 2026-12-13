@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Game over motion (CLAUDE.md Motion table: "score counts up from 0, New best badge stamps in,
+/// Game over motion (CLAUDE.md Motion rules: "score counts up from 0, New best badge stamps in,
 /// confetti burst, heavy haptic"). Sequence: count-up → stamp + confetti + heavy haptic → automatic
 /// paywall (if the triggers ask for one). Nothing here blocks input: buttons work from the first frame.
 /// Reduce Motion: no count-up movement (the final score fades in), badge fades in, confetti off.

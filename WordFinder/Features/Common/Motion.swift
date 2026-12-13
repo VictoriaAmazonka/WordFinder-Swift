@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared animation timings (CLAUDE.md "Motion" table). Every animation in the app comes from here.
+/// Shared animation timings (CLAUDE.md "Motion" rules). Every animation in the app comes from here.
 ///
 /// Rules: nothing in the game loop is longer than `Motion.maxDuration`; animations never block input;
 /// with Reduce Motion on, movement/scale becomes a fade or nothing (see `wfAnimation`, `wfTransition`).
