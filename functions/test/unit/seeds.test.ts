@@ -73,21 +73,32 @@ test("daily seeds: mostly 5 words, times around the median, never faster than th
   assert.ok(Math.abs(times[2000] - d.medianSeconds * 1000) < 10_000, `median ${times[2000]}`);
 });
 
-test("a daily plan is deterministic, uses both languages and stays within the board's UTC day", () => {
-  const plan = (seed: number) => planDailySeeds({ number: 13, count: 25, startIndex: 0, rng: makeRng(seed) }, config, handles);
+test("a daily plan is deterministic, uses the board's language and stays within the board's UTC day", () => {
+  const plan = (seed: number, lang: "en" | "uk" = "en") =>
+    planDailySeeds({ number: 13, lang, count: 25, startIndex: 0, rng: makeRng(seed) }, config, handles);
   const a = plan(7);
   assert.deepEqual(a, plan(7));
   assert.equal(a.length, 25);
   assert.equal(a[0].id, "seed_000");
   assert.equal(a.at(-1)!.id, "seed_024");
   assert.ok(a.every((e) => e.isSeed && e.updatedAt >= new Date("2026-12-13T00:00:00Z") && e.updatedAt < new Date("2026-12-14T00:00:00Z")));
-  assert.ok(a.some((e) => /[Ѐ-ӿ]/.test(e.nickname)) && a.some((e) => /^[A-Za-z0-9]+$/.test(e.nickname)));
-  // Same plan as Tools/seed-leaderboard (test_seed_leaderboard.py checks these values too).
-  assert.deepEqual(a.slice(0, 3).map((e) => [e.nickname, e.score, e.timeMs, e.updatedAt.toISOString()]), DAILY_VECTOR);
+  assert.ok(a.every((e) => /^[A-Za-z0-9]+$/.test(e.nickname)), "English board: no Ukrainian names");
+  const uk = plan(7, "uk");
+  assert.ok(uk.filter((e) => /[Ѐ-ӿ]/.test(e.nickname)).length > 12, "Ukrainian board: mostly Ukrainian names");
+  // Same plans as Tools/seed-leaderboard (test_seed_leaderboard.py checks these values too).
+  const head = (p: typeof a) => p.slice(0, 3).map((e) => [e.nickname, e.score, e.timeMs, e.updatedAt.toISOString()]);
+  assert.deepEqual(head(a), DAILY_VECTOR_EN);
+  assert.deepEqual(head(uk), DAILY_VECTOR_UK);
 });
 
-const DAILY_VECTOR: [string, number, number, string][] = [
-  ["LunarRaven97", 5, 155369, "2026-12-13T13:16:47.332Z"],
-  ["Віра16", 5, 86758, "2026-12-13T07:02:16.569Z"],
-  ["Богдан97", 4, 249162, "2026-12-13T03:42:41.244Z"],
+const DAILY_VECTOR_EN: [string, number, number, string][] = [
+  ["JollyFalcon7", 5, 83062, "2026-12-13T05:45:29.536Z"],
+  ["BraveFinch73", 4, 177476, "2026-12-13T08:49:51.622Z"],
+  ["SilverGecko53", 5, 163066, "2026-12-13T03:26:51.998Z"],
+];
+
+const DAILY_VECTOR_UK: [string, number, number, string][] = [
+  ["Артем7", 5, 97999, "2026-12-13T11:11:22.499Z"],
+  ["Остап55", 5, 161958, "2026-12-13T12:26:29.979Z"],
+  ["Наталя37", 5, 300593, "2026-12-13T05:56:26.902Z"],
 ];

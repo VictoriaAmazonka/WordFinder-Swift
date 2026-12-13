@@ -37,6 +37,12 @@ final class FakeLeaderboardSource: LeaderboardSource, @unchecked Sendable {
         storedNickname = nil
     }
 
+    var fetchedDailyBoards: [String] = []
+    func fetchDailyPage(boardId: String, limit: Int) async throws -> LeaderboardPage {
+        fetchedDailyBoards.append(boardId)
+        return page
+    }
+
     var dailySubmissions: [DailySubmission] = []
     func submitDaily(_ submission: DailySubmission) async throws -> LeaderboardStanding {
         dailySubmissions.append(submission)

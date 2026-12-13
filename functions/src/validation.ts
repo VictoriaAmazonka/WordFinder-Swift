@@ -104,7 +104,8 @@ export function isBetter(candidate: StoredEntry, existing: StoredEntry | undefin
 
 // ---------------------------------------------------------------- Daily Challenge (Phase 7)
 
-/** `{ mode: "daily", number, lang, score, timeMs }`: one result for day `number` (5 words, both languages share a board). */
+/** `{ mode: "daily", number, lang, score, timeMs }`: one result for day `number` in word language `lang`
+ *  (5 words; board daily-{n}-{lang}). */
 export interface DailySubmission {
   mode: "daily";
   number: number;

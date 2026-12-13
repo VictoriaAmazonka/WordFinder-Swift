@@ -226,7 +226,7 @@ the emulators fully offline.
 
 ## Global rating (Phase 6)
 
-Boards per mode × word language × period, plus one `daily-{n}` board per Daily Challenge day (Phase 7, see
+Boards per mode × word language × period, plus one `daily-{n}-{lang}` board per Daily Challenge day and word language (Phase 7, see
 "Daily Challenge" below): `timed2|timed5|timed10|survival` × `en|uk` × `all|week-YYYY-WW` (ISO week, UTC), e.g.
 `timed5-uk-week-2026-50`. Survival boards exist in the scheme only; `submitScore` refuses survival results until
 that mode ships.
@@ -315,25 +315,28 @@ Run `npm test` first (it builds `lib/`). The functions emulator of firebase-tool
 
 ## Daily Challenge (Phase 7)
 
-Five words a day, the same for everyone, and one shared board per day. Day `n` = 1 on 2026-12-01; the app counts
+Five words a day per word language, the same for everyone who plays in that language, and one board per day and
+language (`daily-{n}-en`, `daily-{n}-uk`): players are ranked only against the same five words. Day `n` = 1 on 2026-12-01; the app counts
 days by the player's **local** date, the server and the tools by **UTC**.
 
 | Path | Written by | Read by |
 |---|---|---|
 | `daily/{n}` `{number, date, seed, grid: 5, words: {en: [5 ids], uk: [5 ids]}, contentVersion, publishedAt}` | `wordgen daily` (Admin SDK) | signed-in players |
-| `leaderboards/daily-{n}` `{kind: "daily", number, realCount, seedCount, seedsHidden, lastSeedAt}` | functions | signed-in players |
-| `leaderboards/daily-{n}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}` | functions only | signed-in players |
+| `leaderboards/daily-{n}-{lang}` `{kind: "daily", number, lang, realCount, seedCount, seedsHidden, lastSeedAt}` | functions | signed-in players |
+| `leaderboards/daily-{n}-{lang}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}` | functions only | signed-in players |
 
 - **Words** come from the daily pool: live rows with `is_daily = 1` in `Content/*.csv` (Premium, easy or medium,
   4–8 letters; `wordgen check` enforces the rule and a pool of at least 300 per language). The words stay in normal play.
   The pick for day `n` is deterministic (SplitMix64 shuffle of the pool, 5 consecutive ids per day, grid seed from `n`),
   so `wordgen daily` and the app's offline fallback agree as long as they have the same content.
-- **Results**: `submitScore` with `{mode: "daily", number, lang, score: 1–5, timeMs}`. One result per player per day:
-  the first accepted result stays, a later submit (retry, the other language, a replay) gets the stored standing back
-  with `improved: false`. Checks: `n` within [UTC day − 2, UTC day + 1] (time zones), ≥ 3 s per word, ≤ 1 hour, the
-  shared rate limit. Order: more words first, then the faster time; rank = 1 + count(score > s) + count(score = s and
+- **Results**: `submitScore` with `{mode: "daily", number, lang, score: 1–5, timeMs}` goes to `daily-{n}-{lang}`. One
+  result per player per board: the first accepted result stays, a later submit (retry, a replay) gets the stored
+  standing back with `improved: false`. Checks: `lang` is `en` or `uk`; if `daily/{n}` is published it must have words
+  for `lang` (else `wrong-language`; an unpublished day is accepted, the app then plays the bundled pick); `n` within
+  [UTC day − 2, UTC day + 1] (time zones), ≥ 3 s per word, ≤ 1 hour, the shared rate limit. Order: more words first, then the faster time; rank = 1 + count(score > s) + count(score = s and
   timeMs < t). `deletePlayerData` removes daily entries like any other.
-- **Seeds**: `refreshSeeds` (00:10 UTC) puts 25 seeds once on today's and tomorrow's UTC daily boards: mostly 5 words
+- **Seeds**: `refreshSeeds` (00:10 UTC) puts 25 seeds once on each of today's and tomorrow's UTC daily boards (both
+  languages, nicknames of the board's language): mostly 5 words
   (some 4 and 3), times log-normal around 150 s, never under 70 s, so a quick player beats every seed
   (`functions/seed-config.json` → `daily`). Hidden at 100 real entries like every board.
 
@@ -403,7 +406,7 @@ the committed content.) A GitHub Action would need the key as a repository secre
 - The app reads `daily/{n}` for the player's local day. It uses the doc if all 5 ids of its word language exist and
   are live in its local database; otherwise (day not published, offline, content too old) it makes the same
   deterministic pick from its own bundled/updated pool. So a missing day still plays; players on the same content
-  get the same words, and everyone still lands on the shared `daily-{n}` board.
+  get the same words, and everyone lands on the `daily-{n}-{lang}` board of the language they played in.
 - Publishing ahead is what keeps devices with different content versions on the same words.
 
 ### Tests

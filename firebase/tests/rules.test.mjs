@@ -18,7 +18,8 @@ const MANIFEST = "content/manifest";
 const PACK = "content/en/v3.json";
 const BOARD = "timed5-en-all";
 const DAILY = "daily/13";
-const DAILY_BOARD = "daily-13";
+const DAILY_BOARD = "daily-13-en";
+const DAILY_BOARD_UK = "daily-13-uk";
 const DAY = { number: 13, date: "2026-12-13", seed: 3301586871, grid: 5, words: { en: [1, 2, 3, 4, 5], uk: [6, 7, 8, 9, 10] }, contentVersion: 3 };
 const rules = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
@@ -49,7 +50,9 @@ beforeEach(async () => {
     await db.doc(`leaderboards/${BOARD}/entries/anon-uid`).set({ nickname: "QuietOtter42", score: 9, timeMs: 300000, isSeed: false });
     await db.doc(`leaderboards/${BOARD}/entries/seed_000`).set({ nickname: "Олена7", score: 8, timeMs: 300000, isSeed: true });
     await db.doc(DAILY).set({ ...DAY, publishedAt: new Date() });
-    await db.doc(`leaderboards/${DAILY_BOARD}`).set({ kind: "daily", number: 13, realCount: 1, seedCount: 1, seedsHidden: false });
+    await db.doc(`leaderboards/${DAILY_BOARD}`).set({ kind: "daily", number: 13, lang: "en", realCount: 1, seedCount: 1, seedsHidden: false });
+    await db.doc(`leaderboards/${DAILY_BOARD_UK}`).set({ kind: "daily", number: 13, lang: "uk", realCount: 0, seedCount: 1, seedsHidden: false });
+    await db.doc(`leaderboards/${DAILY_BOARD_UK}/entries/seed_000`).set({ nickname: "Остап55", score: 5, timeMs: 160000, isSeed: true });
     await db.doc(`leaderboards/${DAILY_BOARD}/entries/anon-uid`).set({ nickname: "QuietOtter42", score: 5, timeMs: 140000, isSeed: false });
     const storage = ctx.storage();
     await storage.ref(PACK).putString('{"format":1}', "raw", { contentType: "application/json; charset=utf-8" });
@@ -113,6 +116,9 @@ for (const [name, makeContext] of Object.entries(clients)) {
       await assertFails(db.doc(`leaderboards/${DAILY_BOARD}/entries/anon-uid`).update({ timeMs: 1 }));
       await assertFails(db.doc(`leaderboards/${DAILY_BOARD}/entries/new-uid`).set({ ...entry, score: 5 }));
       await assertFails(db.doc(`leaderboards/${DAILY_BOARD}`).set({ seedsHidden: true }, { merge: true }));
+      await assertFails(db.doc(`leaderboards/${DAILY_BOARD_UK}/entries/anon-uid`).set({ ...entry, score: 5 }));
+      await assertFails(db.doc(`leaderboards/${DAILY_BOARD_UK}/entries/seed_000`).delete());
+      await assertFails(db.doc("leaderboards/daily-14-uk").set({ kind: "daily", number: 14, lang: "uk" }));
     });
 
     test("can never create, update or delete daily docs", async () => {
@@ -139,6 +145,7 @@ describe("unauthenticated client and leaderboards", () => {
     await assertFails(db.doc(DAILY).get());
     await assertFails(db.doc("daily/14").get());
     await assertFails(db.collection(`leaderboards/${DAILY_BOARD}/entries`).get());
+    await assertFails(db.collection(`leaderboards/${DAILY_BOARD_UK}/entries`).get());
   });
 });
 
@@ -156,8 +163,11 @@ describe("signed-in player", () => {
     await assertSucceeds(me().doc(DAILY).get());
     await assertSucceeds(me().doc("daily/14").get());
     await assertSucceeds(me().doc(`leaderboards/${DAILY_BOARD}`).get());
-    await assertSucceeds(me().collection(`leaderboards/${DAILY_BOARD}/entries`)
-      .orderBy("score", "desc").orderBy("timeMs", "asc").limit(50).get());
+    for (const board of [DAILY_BOARD, DAILY_BOARD_UK]) {
+      await assertSucceeds(me().doc(`leaderboards/${board}`).get());
+      await assertSucceeds(me().collection(`leaderboards/${board}/entries`)
+        .orderBy("score", "desc").orderBy("timeMs", "asc").limit(50).get());
+    }
   });
 
   test("can read, rename and delete only its own player doc", async () => {

@@ -1,7 +1,7 @@
 import Foundation
 
 // Global rating (Phase 6). Board ids are built the same way as in functions/src/boards.ts:
-//   {mode}-{lang}-all  ·  {mode}-{lang}-week-YYYY-WW (ISO 8601 week, UTC)  ·  daily-{n} (Phase 7, both languages)
+//   {mode}-{lang}-all  ·  {mode}-{lang}-week-YYYY-WW (ISO 8601 week, UTC)  ·  daily-{n}-{lang} (Phase 7)
 
 /// Rated modes. Survival has boards in the scheme but stays "Soon" in the app, so it is not listed here yet.
 nonisolated enum LeaderboardMode: String, CaseIterable, Hashable, Sendable {
@@ -55,8 +55,9 @@ nonisolated struct LeaderboardBoard: Hashable, Sendable {
         }
     }
 
-    /// The Daily Challenge board of day `number` (ranked by words solved, then the fastest time).
-    static func dailyId(_ number: Int) -> String { "daily-\(number)" }
+    /// The Daily Challenge board of day `number` in one word language (ranked by words solved, then the fastest
+    /// time). Each language has its own five words, so players are ranked only against the same words.
+    static func dailyId(_ number: Int, language: Language) -> String { "daily-\(number)-\(language.boardCode)" }
 
     /// `week-YYYY-WW` with the ISO 8601 week-numbering year, in UTC (the functions use the same).
     static func weekPeriod(_ date: Date) -> String {
@@ -108,7 +109,7 @@ nonisolated struct ScoreSubmission: Hashable, Sendable {
     }
 }
 
-/// A finished Daily Challenge, as sent to `submitScore` (`mode: "daily"`). One result per player per day.
+/// A finished Daily Challenge, as sent to `submitScore` (`mode: "daily"`). One result per player per day and language.
 nonisolated struct DailySubmission: Hashable, Sendable {
     let number: Int
     let language: Language
@@ -116,7 +117,7 @@ nonisolated struct DailySubmission: Hashable, Sendable {
     let solved: Int
     let timeMs: Int
 
-    var boardId: String { LeaderboardBoard.dailyId(number) }
+    var boardId: String { LeaderboardBoard.dailyId(number, language: language) }
 
     var payload: [String: Any] {
         ["mode": "daily", "number": number, "lang": language.boardCode, "score": solved, "timeMs": timeMs]
@@ -152,15 +153,16 @@ nonisolated protocol LeaderboardSource: Sendable {
     func submit(_ submission: ScoreSubmission) async throws -> [BoardStanding]
     /// Deletes `players/{uid}` and every entry (callable `deletePlayerData`).
     func deleteMyData() async throws
-    /// Daily board `daily-{n}`: top `limit` by words solved, then time; the player's standing with their time.
-    func fetchDailyPage(number: Int, limit: Int) async throws -> LeaderboardPage
-    /// Sends a daily result; the answer is the player's standing on `daily-{n}` (their first result if they
+    /// Daily board `daily-{n}-{lang}` (`LeaderboardBoard.dailyId`): top `limit` by words solved, then time; the
+    /// player's standing with their time.
+    func fetchDailyPage(boardId: String, limit: Int) async throws -> LeaderboardPage
+    /// Sends a daily result; the answer is the player's standing on `daily-{n}-{lang}` (their first result if they
     /// had one already).
     func submitDaily(_ submission: DailySubmission) async throws -> LeaderboardStanding
 }
 
 nonisolated extension LeaderboardSource {
-    func fetchDailyPage(number: Int, limit: Int) async throws -> LeaderboardPage {
+    func fetchDailyPage(boardId: String, limit: Int) async throws -> LeaderboardPage {
         throw LeaderboardError.failed("daily boards not supported")
     }
 

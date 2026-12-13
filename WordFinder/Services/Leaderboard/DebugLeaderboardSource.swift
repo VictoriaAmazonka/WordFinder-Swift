@@ -48,14 +48,16 @@ nonisolated final class DebugLeaderboardSource: LeaderboardSource, @unchecked Se
 
     /// Daily boards: 340 players, mostly 5/5, times log-normal around 2:30 (like the daily seeds); the player has
     /// the DEBUG result (4/5 in 1:42).
-    func fetchDailyPage(number: Int, limit: Int) async throws -> LeaderboardPage {
+    func fetchDailyPage(boardId: String, limit: Int) async throws -> LeaderboardPage {
         try await Task.sleep(for: .milliseconds(350))
         let total = 340
-        var generator = SeededGenerator(seed: UInt64(number) &* 0x9E37)
+        let isUkrainianBoard = boardId.hasSuffix("-uk")
+        let seed = boardId.unicodeScalars.reduce(UInt64(0)) { $0 &* 31 &+ UInt64($1.value) }
+        var generator = SeededGenerator(seed: seed &* 0x9E37)
         let rows = (0..<limit).map { index -> (id: String, nickname: String, score: Int, timeMs: Int) in
             let share = Double(index + 1) / Double(total)
             let seconds = 150 * exp(0.4 * Self.normalQuantile(0.1 + 0.9 * share) * -1)
-            return (id: "fake_\(index)", nickname: name(index, isUkrainian: index % 3 == 1, using: &generator),
+            return (id: "fake_\(index)", nickname: name(index, isUkrainian: isUkrainianBoard, using: &generator),
                     score: 5, timeMs: Int(seconds.rounded()) * 1000)
         }.sorted { $0.timeMs < $1.timeMs }
         return LeaderboardPage(rows: FirebaseLeaderboardSource.dailyRows(rows), total: total,

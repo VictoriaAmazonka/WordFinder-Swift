@@ -99,6 +99,12 @@ final class DailyService {
 
     var todayResult: DailyResult? { results[today] }
 
+    /// The word language of day `number`'s board (`daily-{n}-{lang}`): the language the player's result was in,
+    /// otherwise the current word language (the puzzle they would play now).
+    func boardLanguage(for number: Int, current: Language) -> Language {
+        results[number].flatMap { Language(rawValue: $0.language) } ?? current
+    }
+
     /// Days with an on-time result (they make the streak).
     var completedDays: Set<Int> { Set(results.values.filter(\.isOnTime).map(\.number)) }
 

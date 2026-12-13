@@ -5,7 +5,7 @@
 //   players/{uid}                          {nickname, createdAt}                       written by the app
 //   playerMeta/{uid}                       {boards[], lastSubmitAt, windowStart, windowCount}  server only
 //   leaderboards/{boardId}                 {mode, lang, period, realCount, seedCount, seedsHidden, lastSeedAt}
-//   leaderboards/daily-{n}                 {kind: "daily", number, realCount, seedCount, seedsHidden, lastSeedAt}
+//   leaderboards/daily-{n}-{lang}          {kind: "daily", number, lang, realCount, seedCount, seedsHidden, lastSeedAt}
 //   leaderboards/{boardId}/entries/{uid}   {nickname, score, timeMs, updatedAt, isSeed}
 // Mode boards keep each player's best (score, then time). A daily board keeps a player's FIRST accepted result
 // and orders by score desc, then timeMs asc.
@@ -139,9 +139,11 @@ export async function submitScore(ctx: Context, uid: string, data: unknown, now 
 }
 
 /**
- * Daily Challenge result (Phase 7) for the shared board daily-{n}. The first accepted result stays: a later
- * submit (a retry, another language, a replay) gets the stored standing back with improved = false, and is not
- * rate-limited. No jump check (5 words at most).
+ * Daily Challenge result (Phase 7) for the board daily-{n}-{lang}: each word language has its own five words, so
+ * players are ranked only against the same words. When daily/{n} is published, it must hold words for `lang`
+ * (otherwise "wrong-language"); an unpublished day (the app's bundled fallback) is accepted. The first accepted
+ * result on a board stays: a later submit (a retry, a replay) gets the stored standing back with improved = false,
+ * and is not rate-limited. No jump check (5 words at most).
  */
 async function submitDaily(ctx: Context, uid: string, data: unknown, now: Date): Promise<SubmitResult> {
   const parsed = parseDailySubmission(data);
@@ -150,13 +152,17 @@ async function submitDaily(ctx: Context, uid: string, data: unknown, now: Date):
   if (plausible) return { ok: false, rejection: plausible };
 
   const { db } = ctx;
-  const board = dailyBoardId(parsed.number);
+  const board = dailyBoardId(parsed.number, parsed.lang);
   const metaRef = db.collection("playerMeta").doc(uid);
   const boardRef = db.collection("leaderboards").doc(board);
 
   const outcome = await db.runTransaction(async (tx: Transaction) => {
-    const [metaSnap, playerSnap, entrySnap, boardSnap] = await tx.getAll(
-      metaRef, db.collection("players").doc(uid), entryRef(db, board, uid), boardRef);
+    const [metaSnap, playerSnap, entrySnap, boardSnap, daySnap] = await tx.getAll(
+      metaRef, db.collection("players").doc(uid), entryRef(db, board, uid), boardRef,
+      db.collection("daily").doc(String(parsed.number)));
+    if (daySnap.exists && !dayHasLanguage(daySnap.data(), parsed.lang)) {
+      return { rejection: { code: "failed-precondition", reason: "wrong-language" } as Rejection };
+    }
     const boardData = boardSnap.data() ?? {};
     const storedReal = typeof boardData.realCount === "number" ? boardData.realCount : 0;
     const existing = asEntry(entrySnap.data());
@@ -175,7 +181,7 @@ async function submitDaily(ctx: Context, uid: string, data: unknown, now: Date):
     const realCount = storedReal + 1;
     const seedsHidden = boardData.seedsHidden === true || !seedsVisible(realCount, ctx.config);
     tx.set(entryRef(db, board, uid), { nickname, ...candidate, updatedAt: Timestamp.fromDate(now), isSeed: false });
-    tx.set(boardRef, { kind: "daily", number: parsed.number, realCount, seedsHidden, updatedAt: Timestamp.fromDate(now) },
+    tx.set(boardRef, { kind: "daily", number: parsed.number, lang: parsed.lang, realCount, seedsHidden, updatedAt: Timestamp.fromDate(now) },
       { merge: true });
     tx.set(metaRef, { ...rate.next, boards: FieldValue.arrayUnion(board) }, { merge: true });
     return { result: { best: candidate, improved: true, seedsHidden } };
@@ -188,6 +194,13 @@ async function submitDaily(ctx: Context, uid: string, data: unknown, now: Date):
     ok: true,
     standings: [{ boardId: board, period: "daily", score: best.score, timeMs: best.timeMs, improved, rank, total }],
   };
+}
+
+/** Does a published daily/{n} doc have the five word ids of `lang`? */
+export function dayHasLanguage(doc: Record<string, unknown> | undefined, lang: Lang): boolean {
+  const words = (doc?.words ?? {}) as Record<string, unknown>;
+  const list = words[lang];
+  return Array.isArray(list) && list.length > 0;
 }
 
 /** Apple 5.1.1(v): removes players/{uid}, playerMeta/{uid} and every entry of the player. */
@@ -233,12 +246,12 @@ export async function propagateNickname(ctx: Context, uid: string, stored: unkno
 
 type SeedJob =
   | { kind: "mode"; board: string; mode: Mode; lang: Lang; target: number; from: Date; period: string }
-  | { kind: "daily"; board: string; number: number; target: number };
+  | { kind: "daily"; board: string; number: number; lang: Lang; target: number };
 
 /**
  * Scheduled (daily): tops up seeds on the live boards. All-time boards get `allTimeCount` seeds once;
  * the current week's board grows towards `weeklyCount` over the week; today's and tomorrow's daily boards
- * (UTC day numbers) get `dailyCount` once. Boards with enough real players get none (and hide the ones they have).
+ * (UTC day numbers, one per language) get `dailyCount` once each. Boards with enough real players get none (and hide the ones they have).
  */
 export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Record<string, number>> {
   const { db, config } = ctx;
@@ -258,7 +271,10 @@ export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Reco
     }
   }
   for (const number of [dailyNumber(now), dailyNumber(now) + 1]) {
-    if (number >= 1) jobs.push({ kind: "daily", board: dailyBoardId(number), number, target: config.dailyCount });
+    if (number < 1) continue;
+    for (const lang of config.languages) {
+      jobs.push({ kind: "daily", board: dailyBoardId(number, lang), number, lang, target: config.dailyCount });
+    }
   }
   for (const job of jobs) {
     const boardRef = db.collection("leaderboards").doc(job.board);
@@ -277,7 +293,8 @@ export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Reco
     const rng = makeRng(hash32(`${job.board}|${now.toISOString().slice(0, 10)}`));
     let seeds: SeedEntry[];
     if (job.kind === "daily") {
-      seeds = planDailySeeds({ number: job.number, count: missing, startIndex: seedCount, rng }, config, ctx.handles);
+      seeds = planDailySeeds({ number: job.number, lang: job.lang, count: missing, startIndex: seedCount, rng },
+        config, ctx.handles);
     } else {
       const lastSeedAt: Date | undefined = data.lastSeedAt instanceof Timestamp ? data.lastSeedAt.toDate() : undefined;
       const from = job.period === "week" && lastSeedAt && lastSeedAt > job.from ? lastSeedAt : job.from;
@@ -291,7 +308,7 @@ export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Reco
         updatedAt: Timestamp.fromDate(seed.updatedAt), isSeed: true,
       });
     }
-    const kind = job.kind === "daily" ? { kind: "daily", number: job.number }
+    const kind = job.kind === "daily" ? { kind: "daily", number: job.number, lang: job.lang }
       : { mode: job.mode, lang: job.lang, period: job.period };
     batch.set(boardRef, {
       ...kind, seedCount: seedCount + seeds.length, realCount, seedsHidden: false, lastSeedAt: Timestamp.fromDate(now),

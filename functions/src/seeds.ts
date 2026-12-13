@@ -6,9 +6,10 @@
 // - Seeds are `isSeed: true`, ids `seed_NNN` (real uids never start with "seed_").
 // - Nicknames are generated handles: Adjective+Noun+number or a common first name + number.
 // - `updatedAt` is spread over the past weeks (all time) or the days of the week so far (weekly boards).
-// - Daily boards (Phase 7, daily-{n}, both languages): `dailyCount` seeds, solved words drawn from `daily.solved`
-//   (mostly 5), times log-normal around `daily.medianSeconds`, kept within [minSeconds, maxSeconds] so a quick
-//   real player always beats every seed; nicknames from either language; `updatedAt` within the board's UTC day.
+// - Daily boards (Phase 7, daily-{n}-{lang}, one per word language): `dailyCount` seeds per board, solved words drawn
+//   from `daily.solved` (mostly 5), times log-normal around `daily.medianSeconds`, kept within [minSeconds, maxSeconds]
+//   so a quick real player always beats every seed; nicknames of the board's language; `updatedAt` within the
+//   board's UTC day.
 // - Once a board has `hideSeedsAtRealEntries` real entries, seeds are hidden (board doc `seedsHidden`)
 //   and no more are generated for it.
 import { readFileSync } from "node:fs";
@@ -170,21 +171,21 @@ export function dailyTimeMs(config: DailySeedConfig, rng: () => number): number 
 }
 
 export interface DailyPlanInput {
-  /** Day number (board daily-{n}). */
+  /** Day number and word language (board daily-{n}-{lang}). */
   number: number;
+  lang: Lang;
   count: number;
   startIndex: number;
   rng: () => number;
 }
 
-/** Seeds for the shared daily board of day `number`. Draw order (kept by seed_leaderboard.py): language,
- *  nickname, solved words, time, updatedAt. */
+/** Seeds for the daily board of day `number` in `lang`. Draw order (kept by seed_leaderboard.py): nickname,
+ *  solved words, time, updatedAt. */
 export function planDailySeeds(input: DailyPlanInput, config: SeedConfig, handles: Handles): SeedEntry[] {
   const start = dailyStart(input.number).getTime();
   const entries: SeedEntry[] = [];
   for (let i = 0; i < input.count; i++) {
-    const lang = pick(config.languages, input.rng);
-    const nickname = seedNickname(lang, handles, input.rng);
+    const nickname = seedNickname(input.lang, handles, input.rng);
     const score = dailySolved(config.daily, input.rng);
     const timeMs = dailyTimeMs(config.daily, input.rng);
     entries.push({

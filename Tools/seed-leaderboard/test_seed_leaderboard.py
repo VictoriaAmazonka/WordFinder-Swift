@@ -71,13 +71,27 @@ class SeedTests(unittest.TestCase):
         self.assertTrue(all(datetime(2026, 12, 7, tzinfo=timezone.utc) <= s.updatedAt <= NOW for s in week))
 
     def test_daily_plan_matches_the_typescript_plan(self):
-        # DAILY_VECTOR in functions/test/unit/seeds.test.ts: planDailySeeds(day 13, 25 seeds, makeRng(7)).
-        seeds = sl.plan_daily_seeds(13, 25, 0, sl.Mulberry32(7), CONFIG, HANDLES)
-        self.assertEqual([(s.nickname, s.score, s.timeMs, s.to_json()["updatedAt"]) for s in seeds[:3]], [
-            ("LunarRaven97", 5, 155369, "2026-12-13T13:16:47.332000Z"),
-            ("Віра16", 5, 86758, "2026-12-13T07:02:16.569000Z"),
-            ("Богдан97", 4, 249162, "2026-12-13T03:42:41.244000Z"),
+        # DAILY_VECTOR_EN/_UK in functions/test/unit/seeds.test.ts: planDailySeeds(day 13, lang, 25 seeds, makeRng(7)).
+        def head(lang):
+            seeds = sl.plan_daily_seeds(13, lang, 25, 0, sl.Mulberry32(7), CONFIG, HANDLES)
+            return [(s.nickname, s.score, s.timeMs, s.to_json()["updatedAt"]) for s in seeds[:3]]
+        self.assertEqual(head("en"), [
+            ("JollyFalcon7", 5, 83062, "2026-12-13T05:45:29.536000Z"),
+            ("BraveFinch73", 4, 177476, "2026-12-13T08:49:51.622000Z"),
+            ("SilverGecko53", 5, 163066, "2026-12-13T03:26:51.998000Z"),
         ])
+        self.assertEqual(head("uk"), [
+            ("Артем7", 5, 97999, "2026-12-13T11:11:22.499000Z"),
+            ("Остап55", 5, 161958, "2026-12-13T12:26:29.979000Z"),
+            ("Наталя37", 5, 300593, "2026-12-13T05:56:26.902000Z"),
+        ])
+
+    def test_daily_boards_use_the_board_language_for_nicknames(self):
+        cyrillic = lambda s: any("\u0400" <= ch <= "\u04ff" for ch in s.nickname)
+        en = sl.plan_daily_seeds(13, "en", 25, 0, sl.Mulberry32(3), CONFIG, HANDLES)
+        uk = sl.plan_daily_seeds(13, "uk", 25, 0, sl.Mulberry32(3), CONFIG, HANDLES)
+        self.assertFalse(any(cyrillic(s) for s in en))
+        self.assertGreater(sum(cyrillic(s) for s in uk), 12)
 
     def test_daily_seeds_are_mostly_five_words_and_beatable(self):
         daily = CONFIG["daily"]
@@ -95,8 +109,10 @@ class SeedTests(unittest.TestCase):
         self.assertEqual(sl.daily_number(datetime(2026, 12, 1, tzinfo=timezone.utc)), 1)
         self.assertEqual(sl.daily_number(datetime(2027, 1, 1, tzinfo=timezone.utc)), 32)
         jobs = sl.jobs_for(NOW, CONFIG, {"daily"}, list(sl.LIVE_MODES), ["en", "uk"])
-        self.assertEqual([j.board for j in jobs], ["daily-13", "daily-14"])
-        self.assertEqual([j.board for j in sl.jobs_for(NOW, CONFIG, {"daily"}, [], [], [20])], ["daily-20"])
+        self.assertEqual([j.board for j in jobs], ["daily-13-en", "daily-13-uk", "daily-14-en", "daily-14-uk"])
+        self.assertEqual([(j.lang, j.number) for j in jobs], [("en", 13), ("uk", 13), ("en", 14), ("uk", 14)])
+        self.assertEqual([j.board for j in sl.jobs_for(NOW, CONFIG, {"daily"}, [], ["uk"], [20])], ["daily-20-uk"])
+        jobs = [j for j in jobs if j.lang == "en"]
         seeds = sl.plan_job(jobs[1], {}, NOW, CONFIG, HANDLES)
         self.assertEqual(len(seeds), 25)
         self.assertEqual((seeds[0].id, seeds[-1].id), ("seed_000", "seed_024"))
@@ -111,10 +127,10 @@ class SeedTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(Path(sl.__file__)), "--dry-run", "--now", "2026-12-13T00:10:00Z",
                                  "--periods", "daily", "--daily", "13,14"],
                                 capture_output=True, text=True, check=True)
-        self.assertIn("daily-13", result.stdout)
-        self.assertIn("daily-14", result.stdout)
+        for board in ("daily-13-en", "daily-13-uk", "daily-14-en", "daily-14-uk"):
+            self.assertIn(board, result.stdout)
         self.assertNotIn("timed", result.stdout)
-        plan = json.loads((sl.OUT / "daily-14.json").read_text(encoding="utf-8"))
+        plan = json.loads((sl.OUT / "daily-14-uk.json").read_text(encoding="utf-8"))
         self.assertEqual(len(plan), 25)
         self.assertTrue(all(row["isSeed"] and row["timeMs"] >= CONFIG["daily"]["minSeconds"] * 1000 for row in plan))
 

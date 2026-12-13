@@ -26,13 +26,15 @@ test("board ids parse back; anything else is refused", () => {
   assert.deepEqual(parseBoardId("timed10-en-all"), { kind: "mode", mode: "timed10", lang: "en", period: "all" });
   assert.deepEqual(parseBoardId("survival-uk-week-2026-07"),
     { kind: "mode", mode: "survival", lang: "uk", period: "week", year: 2026, week: 7 });
-  assert.deepEqual(parseBoardId("daily-312"), { kind: "daily", number: 312 });
-  for (const bad of ["timed3-en-all", "timed5-de-all", "timed5-en-week-2026-54", "timed5-en-week-26-5", "daily-0", "daily-x", ""]) {
+  assert.deepEqual(parseBoardId("daily-312-en"), { kind: "daily", number: 312, lang: "en" });
+  assert.deepEqual(parseBoardId("daily-312-uk"), { kind: "daily", number: 312, lang: "uk" });
+  for (const bad of ["timed3-en-all", "timed5-de-all", "timed5-en-week-2026-54", "timed5-en-week-26-5", "daily-0", "daily-x",
+    "daily-312", "daily-0-en", "daily-312-de", "daily-312-en-all", ""]) {
     assert.equal(parseBoardId(bad), null, bad);
   }
 });
 
-test("daily day numbers: 1 on 2026-12-01 (UTC), board daily-{n}", () => {
+test("daily day numbers: 1 on 2026-12-01 (UTC), board daily-{n}-{lang}", () => {
   assert.equal(dailyNumber(new Date("2026-12-01T00:00:00Z")), 1);
   assert.equal(dailyNumber(new Date("2026-12-01T23:59:59Z")), 1);
   assert.equal(dailyNumber(new Date("2026-12-13T10:00:00Z")), 13);
@@ -40,6 +42,7 @@ test("daily day numbers: 1 on 2026-12-01 (UTC), board daily-{n}", () => {
   assert.equal(dailyNumber(new Date("2027-12-01T00:00:00Z")), 366);
   assert.equal(dailyNumber(new Date("2026-11-30T23:59:59Z")), 0);
   assert.equal(dailyStart(32).toISOString(), "2027-01-01T00:00:00.000Z");
-  assert.equal(dailyBoardId(13), "daily-13");
-  assert.deepEqual(parseBoardId(dailyBoardId(300)), { kind: "daily", number: 300 });
+  assert.equal(dailyBoardId(13, "en"), "daily-13-en");
+  assert.equal(dailyBoardId(13, "uk"), "daily-13-uk");
+  assert.deepEqual(parseBoardId(dailyBoardId(300, "uk")), { kind: "daily", number: 300, lang: "uk" });
 });

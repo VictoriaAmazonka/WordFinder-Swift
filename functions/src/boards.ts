@@ -1,8 +1,9 @@
 // Leaderboard ids (Phase 6). One board per mode × language × period:
 //   {mode}-{lang}-all            e.g. timed5-en-all
 //   {mode}-{lang}-week-YYYY-WW   e.g. timed5-uk-week-2026-50 (ISO 8601 week, UTC)
-//   daily-{n}                    Daily Challenge day n (Phase 7), shared by both languages; n = 1 on 2026-12-01 (UTC
-//                                here; the app uses the player's local date). Order: score desc, then timeMs asc.
+//   daily-{n}-{lang}             Daily Challenge day n (Phase 7) in one word language (each language has its own five
+//                                words); n = 1 on 2026-12-01 (UTC here; the app uses the player's local date).
+//                                Order: score desc, then timeMs asc.
 // The app builds the same ids (WordFinder/Services/Leaderboard/LeaderboardModels.swift); keep both in step.
 
 export const MODES = ["timed2", "timed5", "timed10", "survival"] as const;
@@ -71,14 +72,14 @@ export function boardsForGame(mode: Mode, lang: Lang, now: Date): string[] {
 export type ParsedBoard =
   | { kind: "mode"; mode: Mode; lang: Lang; period: "all" }
   | { kind: "mode"; mode: Mode; lang: Lang; period: "week"; year: number; week: number }
-  | { kind: "daily"; number: number };
+  | { kind: "daily"; number: number; lang: Lang };
 
 const BOARD_PATTERN = /^(timed2|timed5|timed10|survival)-(en|uk)-(all|week-(\d{4})-(\d{2}))$/;
-const DAILY_PATTERN = /^daily-([1-9]\d{0,5})$/;
+const DAILY_PATTERN = /^daily-([1-9]\d{0,5})-(en|uk)$/;
 
 export function parseBoardId(id: string): ParsedBoard | null {
   const daily = DAILY_PATTERN.exec(id);
-  if (daily) return { kind: "daily", number: Number(daily[1]) };
+  if (daily) return { kind: "daily", number: Number(daily[1]), lang: daily[2] as Lang };
   const match = BOARD_PATTERN.exec(id);
   if (!match) return null;
   const mode = match[1] as Mode;
@@ -103,6 +104,7 @@ export function dailyStart(n: number): Date {
   return new Date(DAILY_EPOCH_MS + (n - 1) * 86_400_000);
 }
 
-export function dailyBoardId(n: number): string {
-  return `daily-${n}`;
+/** The daily board of day `n` in word language `lang`: players are ranked only against the same five words. */
+export function dailyBoardId(n: number, lang: Lang): string {
+  return `daily-${n}-${lang}`;
 }

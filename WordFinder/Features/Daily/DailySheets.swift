@@ -50,10 +50,11 @@ struct DailyArchiveView: View {
     }
 }
 
-/// Today's board `daily-{n}`: most words first, then the fastest time; the player's own row pinned at the
+/// Today's board `daily-{n}-{lang}` (the language the player's words were in): most words first, then the fastest time; the player's own row pinned at the
 /// bottom. Built from the rating sheet's parts (`LeaderboardRowView`, `Motion+Leaderboard`).
 struct DailyBoardView: View {
     let number: Int
+    let language: Language
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -240,7 +241,7 @@ struct DailyBoardView: View {
         if !quietly { rowsShown = false }
         let next: LeaderboardView.Phase
         do {
-            next = .loaded(try await app.leaderboard.loadDailyPage(number))
+            next = .loaded(try await app.leaderboard.loadDailyPage(number, language: language))
         } catch LeaderboardError.offline {
             next = .offline
         } catch is CancellationError {

@@ -148,8 +148,8 @@ describe("refreshSeeds", () => {
     const first = await refreshSeeds(ctx, monday);
     assert.equal(first["timed2-uk-all"], 150);
     assert.equal(first["timed10-en-week-2026-50"], 6);
-    assert.equal(Object.keys(first).length, 14, "3 modes × 2 languages × (all + week), daily today + tomorrow");
-    assert.deepEqual([first["daily-7"], first["daily-8"]], [25, 25]);
+    assert.equal(Object.keys(first).length, 16, "3 modes × 2 languages × (all + week), daily today + tomorrow × 2 languages");
+    assert.deepEqual([first["daily-7-en"], first["daily-7-uk"], first["daily-8-en"], first["daily-8-uk"]], [25, 25, 25, 25]);
     const again = await refreshSeeds(ctx, monday);
     assert.ok(Object.values(again).every((n) => n === 0), "idempotent");
     const thursday = await refreshSeeds(ctx, new Date("2026-12-10T00:10:00Z"));
@@ -170,11 +170,12 @@ describe("refreshSeeds", () => {
 });
 
 describe("daily boards", () => {
-  const DAY = "daily-13"; // NOW is 2026-12-13 (UTC)
+  const DAY = "daily-13-en"; // NOW is 2026-12-13 (UTC)
+  const DAY_UK = "daily-13-uk";
   const daily = (score: number, timeMs: number, over: Record<string, unknown> = {}) =>
     ({ mode: "daily", number: 13, lang: "en", score, timeMs, ...over });
 
-  test("the first result lands on daily-{n} with its time; the board doc is kind daily", async () => {
+  test("the first result lands on daily-{n}-{lang} with its time; the board doc is kind daily", async () => {
     await db.doc("players/u1").set({ nickname: "Quiet Owl" });
     const result = await submitScore(ctx, "u1", daily(5, 140_000), NOW);
     assert.ok(result.ok);
@@ -182,13 +183,35 @@ describe("daily boards", () => {
     const stored = (await entry(DAY, "u1")).data()!;
     assert.deepEqual([stored.nickname, stored.score, stored.timeMs, stored.isSeed], ["Quiet Owl", 5, 140_000, false]);
     const board = (await db.doc(`leaderboards/${DAY}`).get()).data()!;
-    assert.deepEqual([board.kind, board.number, board.realCount, board.seedsHidden], ["daily", 13, 1, false]);
+    assert.deepEqual([board.kind, board.number, board.lang, board.realCount, board.seedsHidden], ["daily", 13, "en", 1, false]);
     assert.deepEqual((await db.doc("playerMeta/u1").get()).data()!.boards, [DAY]);
+    assert.equal((await db.doc(`leaderboards/${DAY_UK}`).get()).exists, false, "the other language's board is untouched");
+  });
+
+  test("each language has its own board: players are ranked only against the same words", async () => {
+    assert.ok((await submitScore(ctx, "u1", daily(5, 140_000), NOW)).ok);
+    assert.ok((await submitScore(ctx, "u2", daily(5, 100_000), NOW)).ok);
+    const uk = await submitScore(ctx, "u3", daily(4, 200_000, { lang: "uk" }), NOW);
+    assert.ok(uk.ok);
+    assert.deepEqual(uk.standings, [{ boardId: DAY_UK, period: "daily", score: 4, timeMs: 200_000, improved: true, rank: 1, total: 1 }]);
+    const ukBoard = (await db.doc(`leaderboards/${DAY_UK}`).get()).data()!;
+    assert.deepEqual([ukBoard.kind, ukBoard.number, ukBoard.lang, ukBoard.realCount], ["daily", 13, "uk", 1]);
+    assert.equal((await db.doc(`leaderboards/${DAY}`).get()).data()!.realCount, 2);
+  });
+
+  test("a published day must have words in the result's language; an unpublished day is accepted", async () => {
+    await db.doc("daily/13").set({ number: 13, words: { en: [1001, 1002, 1003, 1004, 1005] } });
+    const uk = await submitScore(ctx, "u1", daily(5, 140_000, { lang: "uk" }), NOW);
+    assert.ok(!uk.ok);
+    assert.deepEqual(uk.rejection, { code: "failed-precondition", reason: "wrong-language" });
+    assert.equal((await db.doc(`leaderboards/${DAY_UK}`).get()).exists, false);
+    assert.ok((await submitScore(ctx, "u1", daily(5, 140_000), NOW)).ok, "the day's English words");
+    assert.ok((await submitScore(ctx, "u2", daily(5, 140_000, { number: 12, lang: "uk" }), NOW)).ok, "day 12 not published");
   });
 
   test("one result per player: a later submit returns the stored standing, unchanged and not rate-limited", async () => {
     assert.ok((await submitScore(ctx, "u1", daily(3, 200_000), NOW)).ok);
-    const again = await submitScore(ctx, "u1", daily(5, 60_000, { lang: "uk" }), later(0.1));
+    const again = await submitScore(ctx, "u1", daily(5, 60_000), later(0.1));
     assert.ok(again.ok, JSON.stringify(again));
     assert.deepEqual(again.standings[0], { boardId: DAY, period: "daily", score: 3, timeMs: 200_000, improved: false, rank: 1, total: 1 });
     assert.equal((await entry(DAY, "u1")).data()!.score, 3);
@@ -198,7 +221,7 @@ describe("daily boards", () => {
   test("order: more words first, then the faster time", async () => {
     assert.ok((await submitScore(ctx, "u1", daily(5, 140_000), NOW)).ok);
     assert.ok((await submitScore(ctx, "u2", daily(5, 100_000), NOW)).ok);
-    const slow = await submitScore(ctx, "u3", daily(4, 50_000, { lang: "uk" }), NOW);
+    const slow = await submitScore(ctx, "u3", daily(4, 50_000), NOW);
     assert.ok(slow.ok);
     assert.deepEqual([slow.standings[0].rank, slow.standings[0].total], [3, 3]);
     const u1 = await submitScore(ctx, "u1", daily(5, 140_000), later(10));
@@ -216,15 +239,21 @@ describe("daily boards", () => {
       assert.ok(!result.ok, JSON.stringify(bad));
     }
     assert.equal((await db.collection(`leaderboards/${DAY}/entries`).get()).size, 0);
+    assert.equal((await db.collection(`leaderboards/${DAY_UK}/entries`).get()).size, 0);
     assert.equal((await db.doc("playerMeta/u1").get()).exists, false);
   });
 
-  test("seeds: 25 on today's and tomorrow's board, once; ranks count them until 100 real players", async () => {
+  test("seeds: 25 on today's and tomorrow's board per language, once; ranks count them until 100 real players", async () => {
+    const boards = [DAY, DAY_UK, "daily-14-en", "daily-14-uk"];
     const added = await refreshSeeds(ctx, NOW);
-    assert.deepEqual([added[DAY], added["daily-14"]], [25, 25]);
-    assert.deepEqual(await refreshSeeds(ctx, later(60)).then((a) => [a[DAY], a["daily-14"]]), [0, 0], "once each");
+    assert.deepEqual(boards.map((b) => added[b]), [25, 25, 25, 25]);
+    assert.deepEqual(await refreshSeeds(ctx, later(60)).then((a) => boards.map((b) => a[b])), [0, 0, 0, 0], "once each");
     const board = (await db.doc(`leaderboards/${DAY}`).get()).data()!;
-    assert.deepEqual([board.kind, board.number, board.seedCount], ["daily", 13, 25]);
+    assert.deepEqual([board.kind, board.number, board.lang, board.seedCount], ["daily", 13, "en", 25]);
+    const ukSeeds = (await db.collection(`leaderboards/${DAY_UK}/entries`).get()).docs.map((d) => d.data().nickname as string);
+    assert.ok(ukSeeds.filter((n) => /[Ѐ-ӿ]/.test(n)).length > 12, "Ukrainian board: mostly Ukrainian names");
+    const enSeeds = (await db.collection(`leaderboards/${DAY}/entries`).get()).docs.map((d) => d.data().nickname as string);
+    assert.ok(enSeeds.every((n) => !/[Ѐ-ӿ]/.test(n)), "English board: no Ukrainian names");
     const seeds = (await db.collection(`leaderboards/${DAY}/entries`).get()).docs.map((d) => d.data());
     const d = ctx.config.daily;
     assert.ok(seeds.every((s) => s.isSeed && s.score >= 1 && s.score <= 5 && s.timeMs >= d.minSeconds * 1000));
@@ -247,5 +276,6 @@ describe("daily boards", () => {
     assert.equal((await entry(DAY, "u1")).exists, false);
     assert.equal((await db.doc(`leaderboards/${DAY}`).get()).data()!.realCount, 0);
     assert.equal((await db.collection(`leaderboards/${DAY}/entries`).get()).size, 25, "seeds stay");
+    assert.equal((await db.collection(`leaderboards/${DAY_UK}/entries`).get()).size, 25, "other language untouched");
   });
 });

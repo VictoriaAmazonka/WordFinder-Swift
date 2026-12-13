@@ -26,7 +26,7 @@ final class LeaderboardService {
         }
     }
 
-    /// A daily result sent to `daily-{n}` and how it went (the Daily screen's rank row).
+    /// A daily result sent to `daily-{n}-{lang}` and how it went (the Daily screen's rank row).
     enum DailyState: Equatable {
         case sending
         case ranked(LeaderboardStanding)
@@ -114,7 +114,8 @@ final class LeaderboardService {
         }
     }
 
-    /// After an on-time daily with at least one word: sends it to `daily-{n}` in the background.
+    /// After an on-time daily with at least one word: sends it to `daily-{n}-{lang}` (the language of its words)
+    /// in the background.
     /// Archive plays, 0 words, Firebase off or offline: nothing is sent (never queued).
     @discardableResult
     func submitDaily(_ result: DailyResult) -> Task<Void, Never>? {
@@ -143,10 +144,12 @@ final class LeaderboardService {
 
     // MARK: - Boards
 
-    func loadDailyPage(_ number: Int) async throws -> LeaderboardPage {
+    /// The board of day `number` in `language` (`daily-{n}-{lang}`).
+    func loadDailyPage(_ number: Int, language: Language) async throws -> LeaderboardPage {
         guard let source, isOnline() else { throw LeaderboardError.offline }
         do {
-            return try await source.fetchDailyPage(number: number, limit: Self.pageSize)
+            return try await source.fetchDailyPage(boardId: LeaderboardBoard.dailyId(number, language: language),
+                                                   limit: Self.pageSize)
         } catch {
             throw Self.leaderboardError(error)
         }

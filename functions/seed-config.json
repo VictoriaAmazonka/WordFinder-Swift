@@ -1,5 +1,5 @@
 {
-  "about": "Seeded starting results (Phase 6). Read by functions/src/seeds.ts (scheduled refreshSeeds) and Tools/seed-leaderboard/seed_leaderboard.py. Scores are log-normal with the given median and sigma, truncated at the 90th percentile so a good real player can reach #1. Daily boards (Phase 7): dailyCount seeds per daily-{n} board, solved words from daily.solved, times log-normal around daily.medianSeconds within [minSeconds, maxSeconds] so seeds stay beatable. Recalibrate from real game_finished data after 2-4 weeks.",
+  "about": "Seeded starting results (Phase 6). Read by functions/src/seeds.ts (scheduled refreshSeeds) and Tools/seed-leaderboard/seed_leaderboard.py. Scores are log-normal with the given median and sigma, truncated at the 90th percentile so a good real player can reach #1. Daily boards (Phase 7): dailyCount seeds per daily-{n}-{lang} board (nicknames of the board's language), solved words from daily.solved, times log-normal around daily.medianSeconds within [minSeconds, maxSeconds] so seeds stay beatable. Recalibrate from real game_finished data after 2-4 weeks.",
   "modes": {
     "timed2": { "median": 4, "sigma": 0.45 },
     "timed5": { "median": 8, "sigma": 0.45 },

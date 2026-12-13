@@ -284,6 +284,8 @@ struct DailyTests {
         let again = service.record(GameResult(score: 5, mode: .daily(number: 20), previousBest: nil, elapsedSeconds: 50),
                                    puzzle: puzzle, leaderboard: nil)
         #expect(again == first)
+        #expect(service.boardLanguage(for: 20, current: .english) == .ukrainian, "the board of the words played")
+        #expect(service.boardLanguage(for: 21, current: .english) == .english, "not played: the current language")
         let archive = service.record(round, puzzle: DailyPuzzle(number: 15, language: .english, seed: 1, words: [],
                                                                 source: .bundled), leaderboard: nil)
         #expect(!archive.isOnTime)
@@ -387,7 +389,22 @@ struct DailyTests {
         #expect(leaderboard.submitDaily(archive) == nil)
         let empty = DailyResult(number: 13, language: .english, marks: [], seconds: 60, finishedAt: .now, isOnTime: true)
         #expect(leaderboard.submitDaily(empty) == nil)
-        #expect(LeaderboardBoard.dailyId(13) == "daily-13")
+        #expect(LeaderboardBoard.dailyId(13, language: .english) == "daily-13-en")
+        #expect(LeaderboardBoard.dailyId(13, language: .ukrainian) == "daily-13-uk")
+        #expect(source.dailySubmissions.first?.boardId == "daily-13-uk")
+    }
+
+    @Test func eachLanguageHasItsOwnDailyBoard() async throws {
+        let source = FakeLeaderboardSource()
+        let leaderboard = LeaderboardService(source: source, defaults: defaults, analytics: analytics, isOnline: { true })
+        _ = try await leaderboard.loadDailyPage(13, language: .english)
+        _ = try await leaderboard.loadDailyPage(13, language: .ukrainian)
+        #expect(source.fetchedDailyBoards == ["daily-13-en", "daily-13-uk"])
+        let english = DailyResult(number: 14, language: .english, marks: [.solved, .solved], seconds: 40,
+                                  finishedAt: .now, isOnTime: true)
+        await leaderboard.submitDaily(english)?.value
+        #expect(source.dailySubmissions.map(\.boardId) == ["daily-14-en"])
+        #expect(source.dailySubmissions.first?.payload["lang"] as? String == "en")
     }
 
     @Test func dailyRowsRankByWordsThenTime() {
@@ -395,7 +412,7 @@ struct DailyTests {
                                                         ("d", "D", 4, 60_000)])
         #expect(rows.map(\.rank) == [1, 1, 3, 4])
         #expect(rows.first?.timeMs == 80_000)
-        let answer: [String: Any] = ["standings": [["boardId": "daily-13", "period": "daily", "score": 4, "timeMs": 102_000,
+        let answer: [String: Any] = ["standings": [["boardId": "daily-13-uk", "period": "daily", "score": 4, "timeMs": 102_000,
                                                     "improved": true, "rank": 12, "total": 340]]]
         #expect(FirebaseLeaderboardSource.dailyStanding(from: answer)
                 == LeaderboardStanding(score: 4, rank: 12, total: 340, timeMs: 102_000))

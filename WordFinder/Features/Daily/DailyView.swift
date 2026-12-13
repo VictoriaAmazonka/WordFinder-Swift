@@ -61,7 +61,7 @@ struct DailyView: View {
             }
         }
         .sheet(isPresented: $isShowingBoard) {
-            DailyBoardView(number: today)
+            DailyBoardView(number: today, language: daily.boardLanguage(for: today, current: app.settings.language))
         }
     }
 

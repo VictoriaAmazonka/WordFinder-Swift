@@ -83,7 +83,7 @@ a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the rin
   `RemoteContentBanner`) are stored `UserDefaults` keys: never rename them.
 - **Global rating** (Phase 6): clients never write `leaderboards/**` (rules deny; only functions write entries) and write only
   their own `players/{uid}` nickname. Board ids `{mode}-{lang}-all` / `{mode}-{lang}-week-YYYY-WW` (ISO week, UTC) and
-  `daily-{n}` are shared by `functions/src/boards.ts` and `LeaderboardModels.swift`: change both. Seeds are `isSeed: true`
+  `daily-{n}-{lang}` are shared by `functions/src/boards.ts` and `LeaderboardModels.swift`: change both. Seeds are `isSeed: true`
   with ids `seed_NNN` and never reach Analytics or anti-cheat. `UserDefaults` keys `Leaderboard.Nickname` and
   `Leaderboard.NicknamePrompted` are stored: never rename them. `functions/data/profanity.json` and `handles.json` are the
   source; copy them to `WordFinder/Resources/` (a functions test checks). Deploy needs the Blaze plan (`Docs/Firebase.md`).
@@ -92,7 +92,7 @@ a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the rin
   `wordgen.py` (`daily`): change both (the vectors test in `DailyTests` checks them). `daily/{n}` docs are published ahead,
   never rewritten without `--force`; publish before changing the pool (a pool change reshuffles unpublished days).
   `UserDefaults` keys `Daily.Results`, `Daily.Frozen`, `Daily.Published`, `Daily.Reminder`, `Daily.PermissionAsked`
-  (`DailyService.Keys`) are stored: never rename them. Board `daily-{n}` is shared by both languages.
+  (`DailyService.Keys`) are stored: never rename them. Boards are `daily-{n}-{lang}`: one per day and word language (each language has its own five words).
 - **Game setup** (Phase 5) is stored under `GameSetup.Category` (absent = all words), `GameSetup.Difficulty`,
   `GameSetup.Grid` and `GameSetup.LastMode` (`AppSettings.SetupKey`): never rename them.
 
@@ -316,7 +316,7 @@ Conventions from Phase 6:
 - Strings in `App/L10n+Leaderboard.swift` (`Leaderboard.*`).
 Original plan:
 - Boards per **mode × language × period**: `timed2|timed5|timed10|survival` × `en|uk` ×
-  `all|week-YYYY-WW`, plus `daily-{n}` (fastest time for the Daily Challenge, Phase 7).
+  `all|week-YYYY-WW`, plus `daily-{n}-{lang}` (fastest time for the Daily Challenge, Phase 7).
 - Firestore: `players/{uid}` `{nickname, createdAt, countryCode?}`;
   `leaderboards/{boardId}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}`.
   Clients **cannot write** entries (rules deny); only the HTTPS Cloud Function `submitScore` does.
@@ -349,7 +349,7 @@ reads it (signed in, 4 s timeout, cached) or falls back to the same pick from th
 on seeded 5×5 boards (`GameEngine(daily:)`, `GameMode.daily(number:)`), clock counts up, a hint adds 5 s, never written to
 the score tables, words not marked played. Daily tab per mockup (share card via `ImageRenderer` + `ShareLink`, no
 spoilers; "This week" dots with the ring burst; archive: yesterday free, earlier days Premium via
-`PaywallTriggers.lockedContent(.dailyArchive)`), today's rating row and the `daily-{n}` board sheet; Home hero plays today
+`PaywallTriggers.lockedContent(.dailyArchive)`), today's rating row and the `daily-{n}-{lang}` board sheet; Home hero plays today
 and shows the streak chip (flame flicker). Streak = consecutive on-time days; Premium freezes one missed day a week
 (applied automatically on the next open). Local reminders ("Daily is ready" 9:00, "Keep your N-day streak" 20:00), asked
 after the 2nd daily, Me → Daily reminder switch. Server: `submitScore` accepts `mode: "daily"`; seeds for today's and
@@ -357,9 +357,10 @@ tomorrow's boards; rules allow signed-in reads of `daily/**`. Open: deploy rules
 (and `wordgen publish` v3 so installed packs get `IsDaily`), TestFlight check on two devices.
 Conventions from Phase 7:
 - Only on-time results (the puzzle of the day, or yesterday's finished ≤ 10 min after midnight) count for the streak
-  and go to `daily-{n}`; the first on-time result stays. Archive plays are stored but never rated.
+  and go to `daily-{n}-{lang}` (the language of the words played); the first on-time result stays. Archive plays are stored but never rated.
 - Daily board order: words solved desc, then `timeMs` asc; rank = 1 + more words + same words in less time; plausible
-  1–5 words, ≥ 3 s per word, ≤ 1 h, `n` within UTC today −2…+1. One result per player per board.
+  1–5 words, ≥ 3 s per word, ≤ 1 h, `n` within UTC today −2…+1, and a published `daily/{n}` must have words for the
+  result's `lang`. One result per player per board; 25 seeds per board (both languages).
 - Plural counts in strings use `L10n.pluralForm` with `.One/.Few/.Many` keys (no stringsdict). Strings in `App/L10n+Daily.swift`.
 - Analytics: `daily_started(number, source, archive)`, `daily_finished(number, solved, seconds, on_time)`, `daily_shared`,
   `streak_freeze_used`, `reminder_permission(granted)`, `score_submitted(mode = daily)`; paywall source `daily_archive`.

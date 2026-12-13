@@ -9,10 +9,10 @@ function refreshSeeds (functions/src/seeds.ts, functions/src/leaderboard.ts) and
 - nicknames: generated handles (Adjective+Noun+number, or a common first name + number), never real people;
 - updatedAt: spread over the past `allTimeSpreadDays` (all time) or the current ISO week so far (weekly boards);
 - boards with `hideSeedsAtRealEntries` real entries get no seeds (and hide theirs);
-- daily boards daily-{n} (n = 1 on 2026-12-01 UTC, both languages share one): `dailyCount` seeds, solved words from
-  `daily.solved`, times log-normal around `daily.medianSeconds` within [minSeconds, maxSeconds] (seeds stay beatable),
-  nicknames from either language, updatedAt within the board's UTC day. By default today's and tomorrow's (UTC), like
-  refreshSeeds; `--daily N[,M...]` picks days.
+- daily boards daily-{n}-{lang} (n = 1 on 2026-12-01 UTC, one board per word language): `dailyCount` seeds per board,
+  solved words from `daily.solved`, times log-normal around `daily.medianSeconds` within [minSeconds, maxSeconds]
+  (seeds stay beatable), nicknames of the board's language, updatedAt within the board's UTC day. By default today's and
+  tomorrow's (UTC) in every language, like refreshSeeds; `--daily N[,M...]` picks days, `--languages` the languages.
 
 Usage:
   python3 Tools/seed-leaderboard/seed_leaderboard.py --dry-run            # plan only, writes build/seed-leaderboard/
@@ -170,12 +170,12 @@ def daily_start(number: int) -> datetime:
     return DAILY_EPOCH + (number - 1) * DAY
 
 
-def plan_daily_seeds(number: int, count: int, start_index: int, rng, config: dict, handles: dict) -> list[Seed]:
-    """Same draw order as planDailySeeds in seeds.ts: language, nickname, solved words, time, updatedAt."""
+def plan_daily_seeds(number: int, lang: str, count: int, start_index: int, rng, config: dict,
+                     handles: dict) -> list[Seed]:
+    """Same draw order as planDailySeeds in seeds.ts: nickname, solved words, time, updatedAt."""
     start = daily_start(number)
     seeds = []
     for i in range(count):
-        lang = pick(config["languages"], rng)
         nickname = seed_nickname(lang, handles, rng)
         score = daily_solved(config["daily"], rng)
         time_ms = daily_time_ms(config["daily"], rng)
@@ -204,7 +204,7 @@ def weekly_target(config: dict, now: datetime) -> int:
 class Job:
     board: str
     mode: str          # "daily" for daily boards
-    lang: str | None   # None for daily boards (both languages)
+    lang: str
     period: str        # all | week | daily
     target: int
     start: datetime
@@ -217,8 +217,10 @@ def jobs_for(now: datetime, config: dict, periods: set[str], modes: list[str], l
     if "daily" in periods:
         today = daily_number(now)
         for n in daily_numbers if daily_numbers is not None else [today, today + 1]:
-            if n >= 1:
-                jobs.append(Job(f"daily-{n}", "daily", None, "daily", config["dailyCount"], daily_start(n), n))
+            if n < 1:
+                continue
+            for lang in langs:
+                jobs.append(Job(f"daily-{n}-{lang}", "daily", lang, "daily", config["dailyCount"], daily_start(n), n))
     for lang in langs:
         for mode in modes:
             if mode not in LIVE_MODES or mode not in config["modes"]:
@@ -247,7 +249,7 @@ def plan_job(job: Job, board: dict, now: datetime, config: dict, handles: dict) 
         start = last
     rng = Mulberry32(fnv1a(f"{job.board}|{now.astimezone(timezone.utc).date().isoformat()}"))
     if job.period == "daily":
-        return plan_daily_seeds(job.number, missing, have, rng, config, handles)
+        return plan_daily_seeds(job.number, job.lang, missing, have, rng, config, handles)
     return plan_seeds(job.mode, job.lang, missing, have, start, now, rng, config, handles)
 
 
@@ -288,7 +290,7 @@ def run_live(jobs: list[Job], now: datetime, config: dict, handles: dict, creden
             batch.set(ref.collection("entries").document(seed.id), {
                 "nickname": seed.nickname, "score": seed.score, "timeMs": seed.timeMs,
                 "updatedAt": seed.updatedAt, "isSeed": True})
-        kind = ({"kind": "daily", "number": job.number} if job.period == "daily"
+        kind = ({"kind": "daily", "number": job.number, "lang": job.lang} if job.period == "daily"
                 else {"mode": job.mode, "lang": job.lang, "period": job.period})
         batch.set(ref, {**kind, "seedCount": (board.get("seedCount", 0) or 0) + len(seeds),
                         "realCount": board.get("realCount", 0) or 0, "seedsHidden": False, "lastSeedAt": now},

@@ -129,9 +129,9 @@ private nonisolated struct LiveSource: LeaderboardSource {
         return LeaderboardPage(rows: rows, total: size, me: me)
     }
 
-    func fetchDailyPage(number: Int, limit: Int) async throws -> LeaderboardPage {
+    func fetchDailyPage(boardId: String, limit: Int) async throws -> LeaderboardPage {
         let uid = try uid()
-        let boardRef = db.collection("leaderboards").document(LeaderboardBoard.dailyId(number))
+        let boardRef = db.collection("leaderboards").document(boardId)
         let board = try await boardRef.getDocument(source: .server)
         var entries: Query = boardRef.collection("entries")
         if board.data()?["seedsHidden"] as? Bool == true {
