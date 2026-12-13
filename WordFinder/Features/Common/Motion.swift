@@ -121,22 +121,22 @@ extension View {
     }
 
     /// Tap/swipe: scale 1.0 → 1.08 → 1.0 each time `trigger` changes (no motion with Reduce Motion).
-    func tilePop<T: Equatable>(trigger: T) -> some View {
+    func tilePop<T: Equatable & Sendable>(trigger: T) -> some View {
         modifier(KeyframeScale(trigger: trigger, peak: Motion.tilePopScale, up: 0.08, down: 0.14))
     }
 
     /// Undo / clear: the tile shrinks back (1.0 → 0.86 → 1.0, 0.2 s) when `trigger` changes.
-    func tileShrink<T: Equatable>(trigger: T) -> some View {
+    func tileShrink<T: Equatable & Sendable>(trigger: T) -> some View {
         modifier(KeyframeScale(trigger: trigger, peak: 0.86, up: 0.08, down: 0.12))
     }
 
     /// Correct word: the answer row bounces once when `trigger` changes.
-    func wordBounce<T: Equatable>(trigger: T) -> some View {
+    func wordBounce<T: Equatable & Sendable>(trigger: T) -> some View {
         modifier(KeyframeScale(trigger: trigger, peak: 1.08, up: 0.12, down: 0.22))
     }
 
     /// Timer in the last seconds: a short pulse when `trigger` changes.
-    func timerPulse<T: Equatable>(trigger: T) -> some View {
+    func timerPulse<T: Equatable & Sendable>(trigger: T) -> some View {
         modifier(KeyframeScale(trigger: trigger, peak: 1.12, up: 0.1, down: 0.2))
     }
 
@@ -152,12 +152,12 @@ extension View {
     }
 
     /// Hint: a teal glow pulses twice when `trigger` changes (Reduce Motion: one soft glow).
-    func glowPulse<T: Equatable>(trigger: T, color: Color, cornerRadius: CGFloat) -> some View {
+    func glowPulse<T: Equatable & Sendable>(trigger: T, color: Color, cornerRadius: CGFloat) -> some View {
         modifier(GlowPulseModifier(trigger: trigger, color: color, cornerRadius: cornerRadius))
     }
 
     /// Wrong word: the tile flashes briefly when `trigger` changes (light only, no movement).
-    func flash<T: Equatable>(trigger: T, cornerRadius: CGFloat) -> some View {
+    func flash<T: Equatable & Sendable>(trigger: T, cornerRadius: CGFloat) -> some View {
         modifier(FlashModifier(trigger: trigger, cornerRadius: cornerRadius))
     }
 
@@ -170,6 +170,7 @@ extension View {
 
 /// `withAnimation` that respects Reduce Motion. Pass `reduceMotion` from `@Environment(\.accessibilityReduceMotion)`.
 @MainActor
+@discardableResult
 func withWFAnimation<Result>(_ animation: Animation?, reduceMotion: Bool, fallback: ReduceMotionFallback = .fade, _ body: () throws -> Result) rethrows -> Result {
     try withAnimation(Motion.resolved(animation, reduceMotion: reduceMotion, fallback: fallback), body)
 }
@@ -239,7 +240,7 @@ private struct ShakeModifier: ViewModifier {
 }
 
 /// Scale keyframes: 1 → `peak` → 1 whenever `trigger` changes. Nothing when Reduce Motion is on.
-private struct KeyframeScale<T: Equatable>: ViewModifier {
+private struct KeyframeScale<T: Equatable & Sendable>: ViewModifier {
     let trigger: T
     let peak: CGFloat
     let up: Double
@@ -300,7 +301,7 @@ private struct FlipWaveModifier: ViewModifier {
     }
 }
 
-private struct GlowPulseModifier<T: Equatable>: ViewModifier {
+private struct GlowPulseModifier<T: Equatable & Sendable>: ViewModifier {
     let trigger: T
     let color: Color
     let cornerRadius: CGFloat
@@ -325,15 +326,17 @@ private struct GlowPulseModifier<T: Equatable>: ViewModifier {
     }
 }
 
-private struct FlashModifier<T: Equatable>: ViewModifier {
+private struct FlashModifier<T: Equatable & Sendable>: ViewModifier {
     let trigger: T
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, amount in
+        // Read on the main actor: the animator's content closure is nonisolated.
+        let tint = Ink.text
+        return content.keyframeAnimator(initialValue: 0.0, trigger: trigger) { view, amount in
             view.overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Ink.text.opacity(0.45 * amount))
+                    .fill(tint.opacity(0.45 * amount))
                     .allowsHitTesting(false)
             }
         } keyframes: { _ in
