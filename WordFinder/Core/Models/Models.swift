@@ -71,6 +71,8 @@ struct GameWord: Identifiable, Hashable, Sendable {
 enum GameMode: Hashable, Sendable {
     case timed(minutes: Int)
     case freeplay
+    /// The Daily Challenge (Phase 7): five fixed words, a clock that counts up, never saved to the score tables.
+    case daily(number: Int)
 
     static let all: [GameMode] = [.freeplay, .timed(minutes: 10), .timed(minutes: 5), .timed(minutes: 2)]
 
@@ -78,21 +80,30 @@ enum GameMode: Hashable, Sendable {
         self = storedDuration > 0 ? .timed(minutes: storedDuration) : .freeplay
     }
 
+    /// The score-table duration (and the analytics `mode` value). Daily games are never stored; they log -2.
     var storedDuration: Int {
         switch self {
         case .timed(let minutes): minutes
         case .freeplay: -1
+        case .daily: -2
         }
     }
 
+    /// Countdown length; `nil` when the clock doesn't run out (freeplay, daily).
     var seconds: Int? {
         switch self {
         case .timed(let minutes): minutes * 60
-        case .freeplay: nil
+        case .freeplay, .daily: nil
         }
     }
 
     var isFreeplay: Bool { self == .freeplay }
+    var isTimed: Bool { seconds != nil }
+
+    /// The daily puzzle number, for `.daily`.
+    var dailyNumber: Int? {
+        if case .daily(let number) = self { number } else { nil }
+    }
 }
 
 /// One word of a round, for Game over ("Words this round") and sharing.
@@ -116,7 +127,8 @@ struct GameResult: Hashable, Sendable {
     let previousBest: Int?
     /// Words shown this round, in order (solved and skipped).
     var words: [RoundWord] = []
-    /// Seconds actually played (timed: mode length minus time left; freeplay: wall time without pauses).
+    /// Seconds actually played (timed: mode length minus time left; freeplay: wall time without pauses;
+    /// daily: wall time without pauses plus hint penalties).
     var elapsedSeconds: Int = 0
 
     var bestScore: Int { max(previousBest ?? 0, score) }

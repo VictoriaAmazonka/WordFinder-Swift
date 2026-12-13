@@ -1,6 +1,6 @@
-// submitScore validation (Phase 6): pure functions, unit-tested in test/unit/validation.test.ts.
+// submitScore validation (Phase 6, daily results Phase 7): pure functions, unit-tested in test/unit/validation.test.ts.
 // Anti-cheat looks only at the player's own real results; seeds (isSeed) never take part.
-import { isLang, isMode, Lang, LIVE_MODES, Mode, modeSeconds } from "./boards";
+import { dailyNumber, isLang, isMode, Lang, LIVE_MODES, Mode, modeSeconds } from "./boards";
 
 export interface Submission {
   mode: Mode;
@@ -76,7 +76,7 @@ export function checkJump(score: number, previousBest: number | undefined): Reje
  * Rate limit: games can't overlap, so a game can't end sooner after the previous submission than
  * (most of) its own played time; plus an hourly cap. Returns the rejection or the next state to store.
  */
-export function checkRate(s: Submission, state: RateState, now: number): { rejection: Rejection | null; next: RateState } {
+export function checkRate(s: { timeMs: number }, state: RateState, now: number): { rejection: Rejection | null; next: RateState } {
   const inWindow = state.windowStart !== undefined && now - state.windowStart < 3_600_000;
   const windowStart = inWindow ? state.windowStart! : now;
   const windowCount = (inWindow ? state.windowCount ?? 0 : 0) + 1;
@@ -100,4 +100,54 @@ export function isBetter(candidate: StoredEntry, existing: StoredEntry | undefin
   if (!existing) return true;
   if (candidate.score !== existing.score) return candidate.score > existing.score;
   return candidate.timeMs < existing.timeMs;
+}
+
+// ---------------------------------------------------------------- Daily Challenge (Phase 7)
+
+/** `{ mode: "daily", number, lang, score, timeMs }`: one result for day `number` (5 words, both languages share a board). */
+export interface DailySubmission {
+  mode: "daily";
+  number: number;
+  lang: Lang;
+  score: number;
+  timeMs: number;
+}
+
+export const DAILY_LIMITS = {
+  words: 5,
+  /** A daily word takes at least this long. */
+  msPerWord: 3_000,
+  /** A daily result can't take longer than an hour. */
+  maxTimeMs: 3_600_000,
+  /** Local dates run from UTC−12 to UTC+14, and a game may end after midnight: day n is accepted from
+   *  UTC day n − 1 through UTC day n + 2, i.e. n in [today − 2, today + 1]. */
+  daysBefore: 2,
+  daysAfter: 1,
+} as const;
+
+export function isDailyPayload(data: unknown): boolean {
+  return typeof data === "object" && data !== null && (data as Record<string, unknown>).mode === "daily";
+}
+
+export function parseDailySubmission(data: unknown): DailySubmission | Rejection {
+  if (!isDailyPayload(data)) return { code: "invalid-argument", reason: "mode" };
+  const { number, lang, score, timeMs } = data as Record<string, unknown>;
+  if (!Number.isInteger(number) || (number as number) < 1) return { code: "invalid-argument", reason: "number" };
+  if (!isLang(lang)) return { code: "invalid-argument", reason: "lang" };
+  if (!Number.isInteger(score) || (score as number) < 0) return { code: "invalid-argument", reason: "score" };
+  if (!Number.isInteger(timeMs) || (timeMs as number) < 0) return { code: "invalid-argument", reason: "timeMs" };
+  return { mode: "daily", number: number as number, lang, score: score as number, timeMs: timeMs as number };
+}
+
+/** Is the daily result possible at `now` (day window, 1–5 words, 3 s per word, at most an hour)? */
+export function checkDailyPlausible(s: DailySubmission, now: Date): Rejection | null {
+  const today = dailyNumber(now);
+  if (s.number < today - DAILY_LIMITS.daysBefore || s.number > today + DAILY_LIMITS.daysAfter) {
+    return { code: "failed-precondition", reason: "wrong-day" };
+  }
+  if (s.score === 0) return { code: "invalid-argument", reason: "zero-score" };
+  if (s.score > DAILY_LIMITS.words) return { code: "invalid-argument", reason: "too-many-words" };
+  if (s.timeMs > DAILY_LIMITS.maxTimeMs) return { code: "invalid-argument", reason: "too-long" };
+  if (s.timeMs < s.score * DAILY_LIMITS.msPerWord) return { code: "invalid-argument", reason: "too-fast" };
+  return null;
 }

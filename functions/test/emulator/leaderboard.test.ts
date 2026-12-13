@@ -148,7 +148,8 @@ describe("refreshSeeds", () => {
     const first = await refreshSeeds(ctx, monday);
     assert.equal(first["timed2-uk-all"], 150);
     assert.equal(first["timed10-en-week-2026-50"], 6);
-    assert.equal(Object.keys(first).length, 12, "3 modes × 2 languages × (all + week)");
+    assert.equal(Object.keys(first).length, 14, "3 modes × 2 languages × (all + week), daily today + tomorrow");
+    assert.deepEqual([first["daily-7"], first["daily-8"]], [25, 25]);
     const again = await refreshSeeds(ctx, monday);
     assert.ok(Object.values(again).every((n) => n === 0), "idempotent");
     const thursday = await refreshSeeds(ctx, new Date("2026-12-10T00:10:00Z"));
@@ -165,5 +166,86 @@ describe("refreshSeeds", () => {
       const at = (seed.updatedAt as Timestamp).toDate();
       assert.ok(at >= new Date("2026-12-07T00:00:00Z") && at <= new Date("2026-12-10T00:10:00Z"));
     }
+  });
+});
+
+describe("daily boards", () => {
+  const DAY = "daily-13"; // NOW is 2026-12-13 (UTC)
+  const daily = (score: number, timeMs: number, over: Record<string, unknown> = {}) =>
+    ({ mode: "daily", number: 13, lang: "en", score, timeMs, ...over });
+
+  test("the first result lands on daily-{n} with its time; the board doc is kind daily", async () => {
+    await db.doc("players/u1").set({ nickname: "Quiet Owl" });
+    const result = await submitScore(ctx, "u1", daily(5, 140_000), NOW);
+    assert.ok(result.ok);
+    assert.deepEqual(result.standings, [{ boardId: DAY, period: "daily", score: 5, timeMs: 140_000, improved: true, rank: 1, total: 1 }]);
+    const stored = (await entry(DAY, "u1")).data()!;
+    assert.deepEqual([stored.nickname, stored.score, stored.timeMs, stored.isSeed], ["Quiet Owl", 5, 140_000, false]);
+    const board = (await db.doc(`leaderboards/${DAY}`).get()).data()!;
+    assert.deepEqual([board.kind, board.number, board.realCount, board.seedsHidden], ["daily", 13, 1, false]);
+    assert.deepEqual((await db.doc("playerMeta/u1").get()).data()!.boards, [DAY]);
+  });
+
+  test("one result per player: a later submit returns the stored standing, unchanged and not rate-limited", async () => {
+    assert.ok((await submitScore(ctx, "u1", daily(3, 200_000), NOW)).ok);
+    const again = await submitScore(ctx, "u1", daily(5, 60_000, { lang: "uk" }), later(0.1));
+    assert.ok(again.ok, JSON.stringify(again));
+    assert.deepEqual(again.standings[0], { boardId: DAY, period: "daily", score: 3, timeMs: 200_000, improved: false, rank: 1, total: 1 });
+    assert.equal((await entry(DAY, "u1")).data()!.score, 3);
+    assert.equal((await db.doc(`leaderboards/${DAY}`).get()).data()!.realCount, 1);
+  });
+
+  test("order: more words first, then the faster time", async () => {
+    assert.ok((await submitScore(ctx, "u1", daily(5, 140_000), NOW)).ok);
+    assert.ok((await submitScore(ctx, "u2", daily(5, 100_000), NOW)).ok);
+    const slow = await submitScore(ctx, "u3", daily(4, 50_000, { lang: "uk" }), NOW);
+    assert.ok(slow.ok);
+    assert.deepEqual([slow.standings[0].rank, slow.standings[0].total], [3, 3]);
+    const u1 = await submitScore(ctx, "u1", daily(5, 140_000), later(10));
+    assert.ok(u1.ok);
+    assert.equal(u1.standings[0].rank, 2);
+    const tie = await submitScore(ctx, "u4", daily(5, 100_000), NOW);
+    assert.ok(tie.ok);
+    assert.equal(tie.standings[0].rank, 1, "the same score and time share a rank");
+  });
+
+  test("results for another day, impossible results and timed-game fields are refused and write nothing", async () => {
+    for (const bad of [daily(5, 140_000, { number: 10 }), daily(5, 140_000, { number: 15 }), daily(6, 140_000),
+      daily(5, 14_000), daily(0, 140_000), daily(5, 3_600_001), daily(5, 140_000, { number: 0 }), daily(5, 140_000, { lang: "de" })]) {
+      const result = await submitScore(ctx, "u1", bad, NOW);
+      assert.ok(!result.ok, JSON.stringify(bad));
+    }
+    assert.equal((await db.collection(`leaderboards/${DAY}/entries`).get()).size, 0);
+    assert.equal((await db.doc("playerMeta/u1").get()).exists, false);
+  });
+
+  test("seeds: 25 on today's and tomorrow's board, once; ranks count them until 100 real players", async () => {
+    const added = await refreshSeeds(ctx, NOW);
+    assert.deepEqual([added[DAY], added["daily-14"]], [25, 25]);
+    assert.deepEqual(await refreshSeeds(ctx, later(60)).then((a) => [a[DAY], a["daily-14"]]), [0, 0], "once each");
+    const board = (await db.doc(`leaderboards/${DAY}`).get()).data()!;
+    assert.deepEqual([board.kind, board.number, board.seedCount], ["daily", 13, 25]);
+    const seeds = (await db.collection(`leaderboards/${DAY}/entries`).get()).docs.map((d) => d.data());
+    const d = ctx.config.daily;
+    assert.ok(seeds.every((s) => s.isSeed && s.score >= 1 && s.score <= 5 && s.timeMs >= d.minSeconds * 1000));
+    const fast = await submitScore(ctx, "u1", daily(5, d.minSeconds * 1000 - 1), NOW);
+    assert.ok(fast.ok);
+    assert.deepEqual([fast.standings[0].rank, fast.standings[0].total], [1, 26], "a quick player beats every seed");
+
+    await db.doc(`leaderboards/${DAY}`).set({ realCount: 99 }, { merge: true });
+    const hundredth = await submitScore(ctx, "u2", daily(3, 300_000), NOW);
+    assert.ok(hundredth.ok);
+    assert.equal((await db.doc(`leaderboards/${DAY}`).get()).data()!.seedsHidden, true);
+    assert.deepEqual([hundredth.standings[0].rank, hundredth.standings[0].total], [2, 2], "seeds no longer counted");
+  });
+
+  test("deletePlayerData removes daily entries too", async () => {
+    await refreshSeeds(ctx, NOW);
+    assert.ok((await submitScore(ctx, "u1", game(5), NOW)).ok);
+    assert.ok((await submitScore(ctx, "u1", daily(4, 120_000), later(6))).ok);
+    assert.deepEqual(await deletePlayerData(ctx, "u1"), { deletedEntries: 3 });
+    assert.equal((await entry(DAY, "u1")).exists, false);
+    assert.equal((await db.doc(`leaderboards/${DAY}`).get()).data()!.realCount, 0);
+    assert.equal((await db.collection(`leaderboards/${DAY}/entries`).get()).size, 25, "seeds stay");
   });
 });

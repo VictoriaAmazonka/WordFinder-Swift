@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Me tab (Profile mockup). Replaces the old Settings and Best score screens:
 /// Premium card (or upgrade card), best scores, word progress, settings and Restore purchase.
@@ -59,7 +60,12 @@ struct MeView: View {
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)
         .onAppear(perform: refresh)
-        .onChange(of: router.tab) { _, tab in if tab == .me { refresh() } }
+        .onChange(of: router.tab) { _, tab in
+            if tab == .me {
+                refresh()
+                Task { await app.daily.updateReminders() }
+            }
+        }
         .onChange(of: isPro) { refresh() }
         .onChange(of: settings.language) { refresh() }
         .onChange(of: app.remoteContent.contentRevision) { refresh() }
@@ -249,7 +255,28 @@ struct MeView: View {
                 isChoosingLanguage = true
             }
             soonRow(L10n.shellMeThemeTiles)
-            soonRow(L10n.shellMeDailyReminder)
+            SettingsToggleRow(title: L10n.shellMeDailyReminder, isOn: reminderBinding)
+            if app.daily.isReminderOn && app.daily.isNotificationDenied {
+                Button {
+                    app.feedback.tap()
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.dailyReminderDenied)
+                            .textStyle(.footnoteRegular)
+                            .foregroundStyle(Ink.textMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(L10n.dailyOpenSettings)
+                            .textStyle(.footnote)
+                            .foregroundStyle(Ink.teal)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Ink.Size.minTouch, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+            }
             if app.feedback.isSoundAvailable {
                 SettingsToggleRow(title: L10n.shellMeSounds, isOn: $settings.click)
                     .onChange(of: settings.click) { app.feedback.tap() }
@@ -258,6 +285,18 @@ struct MeView: View {
                 .onChange(of: settings.vibrate) { app.feedback.tap() }
             soonRow(L10n.shellMeICloudSync)
         }
+    }
+
+    /// Me → Daily reminder: on asks for notification permission (if never asked) and schedules the reminders.
+    private var reminderBinding: Binding<Bool> {
+        Binding(get: { app.daily.isReminderOn }, set: { isOn in
+            app.feedback.tap()
+            if isOn {
+                Task { await app.daily.enableReminders() }
+            } else {
+                app.daily.isReminderOn = false
+            }
+        })
     }
 
     /// Entry point for a later phase: mockup row with a "Soon" chip, no action.

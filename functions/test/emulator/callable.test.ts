@@ -35,9 +35,19 @@ test("submitScore and deletePlayerData refuse a request without sign-in", { skip
   }
 });
 
+const daily = { mode: "daily", number: 13, lang: "uk", score: 5, timeMs: 140_000 };
+
 test("submitScore refuses a signed-in request without an App Check token", { skip }, async () => {
   const token = await anonymousIdToken();
-  const { status, body } = await call("submitScore", game, { Authorization: `Bearer ${token}` });
+  for (const data of [game, daily]) {
+    const { status, body } = await call("submitScore", data, { Authorization: `Bearer ${token}` });
+    assert.equal(status, 401, data.mode);
+    assert.equal(body.error?.status, "UNAUTHENTICATED", data.mode);
+  }
+});
+
+test("a daily result without sign-in is refused too", { skip }, async () => {
+  const { status, body } = await call("submitScore", daily);
   assert.equal(status, 401);
   assert.equal(body.error?.status, "UNAUTHENTICATED");
 });

@@ -12,8 +12,8 @@ final class GameTimer {
 
     private(set) var secondsLeft = 0
     private(set) var isFreeplay = true
-    /// Seconds played since `start` (pauses excluded). Runs in freeplay too.
-    @ObservationIgnored private(set) var elapsedSeconds = 0
+    /// Seconds played since `start` (pauses excluded). Runs in freeplay too; observed by the Daily clock.
+    private(set) var elapsedSeconds = 0
 
     @ObservationIgnored var onTimeOver: (() -> Void)?
     @ObservationIgnored private var pendingPenalty = 0

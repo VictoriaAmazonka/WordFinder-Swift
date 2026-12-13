@@ -27,7 +27,7 @@ struct HomeView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     .onAppear { app.feedback.soft() }
                 }
-                DailyHeroCard { router.tab = .daily }
+                DailyHeroCard()
                     .padding(.top, 18)
 
                 HStack(alignment: .firstTextBaseline) {
@@ -85,7 +85,12 @@ struct HomeView: View {
                 .accessibilityLabel(Text(verbatim: "WordFinder"))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            // Streak chip: hidden until the Daily Challenge (Phase 7) records streaks.
+            if app.daily.streak > 0 {
+                StreakChip(days: app.daily.streak) {
+                    app.feedback.tap()
+                    router.tab = .daily
+                }
+            }
             if app.leaderboard.isAvailable {
                 IconCircleButton(systemImage: "trophy", accessibilityLabel: L10n.leaderboardTitle) {
                     app.feedback.tap()
@@ -216,14 +221,19 @@ private struct NewWordsBanner: View {
 
 // MARK: - Daily hero
 
-/// Daily challenge hero (Phase 7). Keeps the mockup look; the CTA is inert with a "Soon" chip and
-/// only switches to the Daily tab, which explains what is coming. No puzzle number or countdown yet.
+/// Daily challenge hero (Main mockup): "Daily challenge · #312", "5 words. Same for everyone.", the countdown to
+/// the next puzzle, today's progress and "Play today's challenge" (starts it at once). Once today is played:
+/// "Done for today: 4/5 in 1:42" and a button to the Daily tab.
 private struct DailyHeroCard: View {
-    let onTap: () -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(Router.self) private var router
+    @State private var isLoading = false
 
     var body: some View {
+        let daily = app.daily
+        let result = daily.todayResult.flatMap { $0.isOnTime ? $0 : nil }
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.shellDailyOverline)
+            Text(L10n.dailyOverline(daily.today))
                 .textStyle(.overline)
                 .foregroundStyle(Ink.emberSoft)
             Text(L10n.shellDailyTitle)
@@ -232,19 +242,33 @@ private struct DailyHeroCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
                 .padding(.bottom, 4)
-            Text(L10n.shellDailySubtitle)
-                .textStyle(.callout)
-                .foregroundStyle(Ink.textMuted)
-            SegmentedProgress(total: 5, completed: 0)
-                .padding(.vertical, 16)
-                .accessibilityHidden(true)
-            Button(action: onTap) {
-                HStack(spacing: 8) {
-                    Text(L10n.shellDailyPlay)
-                    SoonChip(variant: .onEmber)
+            Group {
+                if let result {
+                    Text(L10n.dailyHomeDone(solved: result.solved, time: DailySummary.clock(result.seconds)))
+                } else {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(DailyView.countdown(to: daily.nextPuzzleDate, from: context.date, style: L10n.dailyNewPuzzleIn))
+                    }
                 }
             }
-            .buttonStyle(.primary(systemImage: "play.fill"))
+            .textStyle(.callout)
+            .foregroundStyle(Ink.textMuted)
+            SegmentedProgress(total: DailyPicker.wordsPerDay, completed: result?.solved ?? 0)
+                .padding(.vertical, 16)
+                .accessibilityHidden(true)
+            if result != nil {
+                Button(L10n.dailySeeResult) {
+                    app.feedback.tap()
+                    router.tab = .daily
+                }
+                .buttonStyle(.secondary(systemImage: "calendar"))
+            } else {
+                Button(action: play) {
+                    if isLoading { ProgressView().tint(Ink.onEmber) } else { Text(L10n.shellDailyPlay) }
+                }
+                .buttonStyle(.primary(systemImage: isLoading ? nil : "play.fill"))
+                .disabled(isLoading)
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,6 +280,52 @@ private struct DailyHeroCard: View {
                 .accessibilityHidden(true)
         }
         .cardBackground(.hero)
+    }
+
+    /// Loads today's puzzle (published or bundled) and plays it; without one, the Daily tab explains.
+    private func play() {
+        app.feedback.tap()
+        isLoading = true
+        Task {
+            let today = app.daily.today
+            let puzzle = await app.daily.puzzle(today, language: app.settings.language)
+            isLoading = false
+            if let puzzle {
+                app.analytics.track(.dailyStarted(number: today, source: puzzle.source.rawValue, isArchive: false))
+                router.playDaily(puzzle)
+            } else {
+                router.tab = .daily
+            }
+        }
+    }
+}
+
+/// Home streak chip (Main mockup): ember flame (flickers, `Motion+Daily`) and the streak, to the Daily tab.
+private struct StreakChip: View {
+    let days: Int
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Ink.ember)
+                    .flameFlicker()
+                Text(days.formatted())
+                    .textStyle(.streak)
+                    .foregroundStyle(Ink.emberSoft)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Ink.emberBackground, in: Capsule())
+            .frame(minHeight: Ink.Size.minTouch)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityLabel(L10n.dailyDaysInARow(days))
     }
 }
 

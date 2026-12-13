@@ -1,5 +1,5 @@
 // Security rules tests for firebase/firestore.rules and firebase/storage.rules
-// (Phase 4 word packs, Phase 6 players and leaderboards).
+// (Phase 4 word packs, Phase 6 players and leaderboards, Phase 7 daily/{n}).
 // Needs the emulators; from the repo root:
 //   cd firebase/tests && npm install && cd ../..
 //   firebase emulators:exec --only firestore,storage --project demo-wordfinder "cd firebase/tests && $(command -v node) --test rules.test.mjs"
@@ -17,6 +17,9 @@ const PROJECT_ID = "demo-wordfinder";
 const MANIFEST = "content/manifest";
 const PACK = "content/en/v3.json";
 const BOARD = "timed5-en-all";
+const DAILY = "daily/13";
+const DAILY_BOARD = "daily-13";
+const DAY = { number: 13, date: "2026-12-13", seed: 3301586871, grid: 5, words: { en: [1, 2, 3, 4, 5], uk: [6, 7, 8, 9, 10] }, contentVersion: 3 };
 const rules = (name) => readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
 
 let env;
@@ -45,6 +48,9 @@ beforeEach(async () => {
     await db.doc(`leaderboards/${BOARD}`).set({ realCount: 1, seedCount: 1, seedsHidden: false });
     await db.doc(`leaderboards/${BOARD}/entries/anon-uid`).set({ nickname: "QuietOtter42", score: 9, timeMs: 300000, isSeed: false });
     await db.doc(`leaderboards/${BOARD}/entries/seed_000`).set({ nickname: "Олена7", score: 8, timeMs: 300000, isSeed: true });
+    await db.doc(DAILY).set({ ...DAY, publishedAt: new Date() });
+    await db.doc(`leaderboards/${DAILY_BOARD}`).set({ kind: "daily", number: 13, realCount: 1, seedCount: 1, seedsHidden: false });
+    await db.doc(`leaderboards/${DAILY_BOARD}/entries/anon-uid`).set({ nickname: "QuietOtter42", score: 5, timeMs: 140000, isSeed: false });
     const storage = ctx.storage();
     await storage.ref(PACK).putString('{"format":1}', "raw", { contentType: "application/json; charset=utf-8" });
     await storage.ref("other/file.json").putString("{}", "raw", { contentType: "application/json" });
@@ -89,7 +95,6 @@ for (const [name, makeContext] of Object.entries(clients)) {
       await assertFails(ctx.firestore().doc("players/someone").delete());
       await assertFails(ctx.firestore().doc("playerMeta/anon-uid").get());
       await assertFails(ctx.firestore().doc("playerMeta/anon-uid").set({ lastSubmitAt: 0 }));
-      await assertFails(ctx.firestore().doc("daily/1").get());
       await assertFails(ctx.storage().ref("other/file.json").getMetadata());
       await assertFails(ctx.storage().ref("other/new.json").putString("{}", "raw", { contentType: "application/json" }));
     });
@@ -105,6 +110,17 @@ for (const [name, makeContext] of Object.entries(clients)) {
       await assertFails(db.doc(`leaderboards/${BOARD}`).set({ seedsHidden: true }));
       await assertFails(db.doc(`leaderboards/${BOARD}`).delete());
       await assertFails(db.doc("leaderboards/timed2-uk-all").set({ realCount: 0 }));
+      await assertFails(db.doc(`leaderboards/${DAILY_BOARD}/entries/anon-uid`).update({ timeMs: 1 }));
+      await assertFails(db.doc(`leaderboards/${DAILY_BOARD}/entries/new-uid`).set({ ...entry, score: 5 }));
+      await assertFails(db.doc(`leaderboards/${DAILY_BOARD}`).set({ seedsHidden: true }, { merge: true }));
+    });
+
+    test("can never create, update or delete daily docs", async () => {
+      const db = makeContext().firestore();
+      await assertFails(db.doc(DAILY).set({ ...DAY, words: { en: [9, 9, 9, 9, 9], uk: [9, 9, 9, 9, 9] } }));
+      await assertFails(db.doc(DAILY).update({ seed: 1 }));
+      await assertFails(db.doc(DAILY).delete());
+      await assertFails(db.doc("daily/14").set({ ...DAY, number: 14 }));
     });
   });
 }
@@ -117,6 +133,13 @@ describe("unauthenticated client and leaderboards", () => {
     await assertFails(db.doc("players/anon-uid").get());
     await assertFails(db.doc("players/anon-uid").update({ nickname: "Hacker" }));
   });
+
+  test("cannot read daily docs or daily boards", async () => {
+    const db = clients.unauthenticated().firestore();
+    await assertFails(db.doc(DAILY).get());
+    await assertFails(db.doc("daily/14").get());
+    await assertFails(db.collection(`leaderboards/${DAILY_BOARD}/entries`).get());
+  });
 });
 
 describe("signed-in player", () => {
@@ -127,6 +150,14 @@ describe("signed-in player", () => {
     await assertSucceeds(me().doc(`leaderboards/${BOARD}`).get());
     await assertSucceeds(me().collection(`leaderboards/${BOARD}/entries`).orderBy("score", "desc").limit(50).get());
     await assertSucceeds(me().doc(`leaderboards/${BOARD}/entries/seed_000`).get());
+  });
+
+  test("can read daily docs (published or not yet) and daily boards in their order", async () => {
+    await assertSucceeds(me().doc(DAILY).get());
+    await assertSucceeds(me().doc("daily/14").get());
+    await assertSucceeds(me().doc(`leaderboards/${DAILY_BOARD}`).get());
+    await assertSucceeds(me().collection(`leaderboards/${DAILY_BOARD}/entries`)
+      .orderBy("score", "desc").orderBy("timeMs", "asc").limit(50).get());
   });
 
   test("can read, rename and delete only its own player doc", async () => {

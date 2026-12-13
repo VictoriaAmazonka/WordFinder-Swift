@@ -1,8 +1,9 @@
 // Leaderboard ids (Phase 6). One board per mode × language × period:
 //   {mode}-{lang}-all            e.g. timed5-en-all
 //   {mode}-{lang}-week-YYYY-WW   e.g. timed5-uk-week-2026-50 (ISO 8601 week, UTC)
-//   daily-{n}                    reserved for the Daily Challenge (Phase 7); submitScore refuses it for now.
-// The app builds the same ids (WordFinder/Services/Leaderboard/LeaderboardBoard.swift); keep both in step.
+//   daily-{n}                    Daily Challenge day n (Phase 7), shared by both languages; n = 1 on 2026-12-01 (UTC
+//                                here; the app uses the player's local date). Order: score desc, then timeMs asc.
+// The app builds the same ids (WordFinder/Services/Leaderboard/LeaderboardModels.swift); keep both in step.
 
 export const MODES = ["timed2", "timed5", "timed10", "survival"] as const;
 export type Mode = (typeof MODES)[number];
@@ -86,4 +87,22 @@ export function parseBoardId(id: string): ParsedBoard | null {
   const week = Number(match[5]);
   if (week < 1 || week > 53) return null;
   return { kind: "mode", mode, lang, period: "week", year: Number(match[4]), week };
+}
+
+/** Day 1 of the Daily Challenge (phase 7 contract). */
+export const DAILY_EPOCH_MS = Date.UTC(2026, 11, 1);
+
+/** Day number of the UTC calendar date of `date`: 1 on 2026-12-01, 0 or less before it. */
+export function dailyNumber(date: Date): number {
+  const day = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  return Math.round((day - DAILY_EPOCH_MS) / 86_400_000) + 1;
+}
+
+/** UTC midnight that starts day `n`. */
+export function dailyStart(n: number): Date {
+  return new Date(DAILY_EPOCH_MS + (n - 1) * 86_400_000);
+}
+
+export function dailyBoardId(n: number): string {
+  return `daily-${n}`;
 }

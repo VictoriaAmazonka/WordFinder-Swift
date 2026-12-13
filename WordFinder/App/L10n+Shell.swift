@@ -1,6 +1,6 @@
 import Foundation
 
-/// Strings for the app shell: tab bar, Home, Daily/Words placeholders and Me (keys `Shell.*`).
+/// Strings for the app shell: tab bar, Home, the Words placeholder and Me (keys `Shell.*`).
 /// English defaults keep the UI readable until the keys are merged into `Localizable.xcstrings`.
 extension L10n {
     private static func shell(_ key: StaticString, _ english: String) -> String {
@@ -18,7 +18,6 @@ extension L10n {
     static var shellSoon: String { shell("Shell.Soon", "Soon") }
     static var shellDailyOverline: String { shell("Shell.Home.DailyOverline", "Daily challenge") }
     static var shellDailyTitle: String { shell("Shell.Home.DailyTitle", "5 words.\nSame for everyone.") }
-    static var shellDailySubtitle: String { shell("Shell.Home.DailySubtitle", "A new puzzle every day, coming soon") }
     static var shellDailyPlay: String { shell("Shell.Home.DailyPlay", "Play today's challenge") }
     static var shellQuickPlay: String { shell("Shell.Home.QuickPlay", "Quick play") }
     static var shellCategories: String { shell("Shell.Home.Categories", "Categories & difficulty") }
@@ -36,8 +35,6 @@ extension L10n {
     static func shellMinutesShort(_ minutes: Int) -> String { shell("Shell.MinutesShort", "%d min", minutes) }
     static func shellBest(_ score: Int) -> String { shell("Shell.Best", "Best %d", score) }
     static var shellDailyScreenTitle: String { shell("Shell.Daily.Title", "Daily") }
-    static var shellDailyComingTitle: String { shell("Shell.Daily.ComingTitle", "Daily Challenge is coming") }
-    static var shellDailyComingText: String { shell("Shell.Daily.ComingText", "Five words a day, the same for everyone. Keep a streak going and compare your time with other players.") }
     static var shellWordsTitle: String { shell("Shell.Words.Title", "My words") }
     static var shellWordsComingTitle: String { shell("Shell.Words.ComingTitle", "Your word collection is coming") }
     static var shellWordsComingText: String { shell("Shell.Words.ComingText", "Review the words you found and missed, see English and Ukrainian translations and look up meanings.") }

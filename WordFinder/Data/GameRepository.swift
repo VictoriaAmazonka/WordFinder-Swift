@@ -56,6 +56,31 @@ final class GameRepository: GameDataSource {
         run("UPDATE \(words) SET IsAnswered = 0")
     }
 
+    // MARK: - Daily Challenge (Phase 7)
+
+    /// Ids of the live daily pool (`IsDaily = 1`) of `language`, ascending (the input of `DailyPicker`).
+    func dailyPoolIds(language: Language) -> [Int] {
+        let table = "GameWords\(language.tableSuffix)"
+        do {
+            return try db.query("SELECT Id FROM \(table) WHERE IsDaily = 1 AND IsRetired = 0 ORDER BY Id") { $0.int(0) }
+        } catch {
+            log.error("Daily pool query failed: \(String(describing: error), privacy: .public)")
+            return []
+        }
+    }
+
+    /// Live words of `language` with these ids, in the order given. Missing or retired ids are left out.
+    func liveWords(ids: [Int], language: Language) -> [GameWord] {
+        guard !ids.isEmpty else { return [] }
+        let table = "GameWords\(language.tableSuffix)"
+        let marks = Array(repeating: "?", count: ids.count).joined(separator: ", ")
+        let found = fetchWords("""
+            SELECT \(Self.wordColumns) FROM \(table) WHERE IsRetired = 0 AND Id IN (\(marks))
+            """, ids.map { .int($0) }, language: language)
+        let byId = Dictionary(found.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byId[$0] }
+    }
+
     // MARK: - Counts (COUNT(*) instead of loading every row)
 
     func countWords(includePro: Bool) -> Int {
@@ -135,8 +160,7 @@ final class GameRepository: GameDataSource {
         categoryCache.removeAll()
     }
 
-    private func categories() -> [Int: WordCategory] {
-        let language = language
+    private func categories(_ language: Language) -> [Int: WordCategory] {
         if let cached = categoryCache[language] { return cached }
         let list = (try? db.query("SELECT Id, Name FROM GameWordCategories\(language.tableSuffix)") {
             WordCategory(id: $0.int(0), name: $0.string(1))
@@ -146,8 +170,8 @@ final class GameRepository: GameDataSource {
         return map
     }
 
-    private func fetchWords(_ sql: String, _ values: [SQLiteDatabase.Value]) -> [GameWord] {
-        let categories = categories()
+    private func fetchWords(_ sql: String, _ values: [SQLiteDatabase.Value], language: Language? = nil) -> [GameWord] {
+        let categories = categories(language ?? self.language)
         do {
             return try db.query(sql, values) { row in
                 let categoryId = row.optionalInt(4)

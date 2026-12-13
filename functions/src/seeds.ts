@@ -6,11 +6,14 @@
 // - Seeds are `isSeed: true`, ids `seed_NNN` (real uids never start with "seed_").
 // - Nicknames are generated handles: Adjective+Noun+number or a common first name + number.
 // - `updatedAt` is spread over the past weeks (all time) or the days of the week so far (weekly boards).
+// - Daily boards (Phase 7, daily-{n}, both languages): `dailyCount` seeds, solved words drawn from `daily.solved`
+//   (mostly 5), times log-normal around `daily.medianSeconds`, kept within [minSeconds, maxSeconds] so a quick
+//   real player always beats every seed; nicknames from either language; `updatedAt` within the board's UTC day.
 // - Once a board has `hideSeedsAtRealEntries` real entries, seeds are hidden (board doc `seedsHidden`)
 //   and no more are generated for it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Lang, Mode, modeSeconds, weekStart } from "./boards";
+import { dailyStart, Lang, Mode, modeSeconds, weekStart } from "./boards";
 import type { Handles } from "./nickname";
 
 export interface ModeConfig {
@@ -18,8 +21,19 @@ export interface ModeConfig {
   sigma: number;
 }
 
+export interface DailySeedConfig {
+  /** [solved words, share], shares summing to 1; drawn in this order. */
+  solved: [number, number][];
+  medianSeconds: number;
+  sigma: number;
+  /** No seed is faster than this (seeds stay beatable) or slower than maxSeconds. */
+  minSeconds: number;
+  maxSeconds: number;
+}
+
 export interface SeedConfig {
   modes: Partial<Record<Mode, ModeConfig>>;
+  daily: DailySeedConfig;
   capPercentile: number;
   allTimeCount: number;
   weeklyCount: number;
@@ -133,4 +147,52 @@ export function weeklyTarget(config: SeedConfig, now: Date): number {
 /** Whether a board should still show (and get) seeds. */
 export function seedsVisible(realCount: number, config: SeedConfig): boolean {
   return realCount < config.hideSeedsAtRealEntries;
+}
+
+/** Solved words for a daily seed: a draw from `daily.solved`. */
+export function dailySolved(config: DailySeedConfig, rng: () => number): number {
+  const roll = rng();
+  let sum = 0;
+  for (const [score, share] of config.solved) {
+    sum += share;
+    if (roll < sum) return score;
+  }
+  return config.solved[config.solved.length - 1][0];
+}
+
+/** A daily time in ms: log-normal around the median, resampled outside [minSeconds, maxSeconds]. */
+export function dailyTimeMs(config: DailySeedConfig, rng: () => number): number {
+  for (let i = 0; i < 100; i++) {
+    const seconds = config.medianSeconds * Math.exp(config.sigma * normal(rng));
+    if (seconds >= config.minSeconds && seconds <= config.maxSeconds) return Math.round(seconds * 1000);
+  }
+  return Math.round(config.medianSeconds * 1000);
+}
+
+export interface DailyPlanInput {
+  /** Day number (board daily-{n}). */
+  number: number;
+  count: number;
+  startIndex: number;
+  rng: () => number;
+}
+
+/** Seeds for the shared daily board of day `number`. Draw order (kept by seed_leaderboard.py): language,
+ *  nickname, solved words, time, updatedAt. */
+export function planDailySeeds(input: DailyPlanInput, config: SeedConfig, handles: Handles): SeedEntry[] {
+  const start = dailyStart(input.number).getTime();
+  const entries: SeedEntry[] = [];
+  for (let i = 0; i < input.count; i++) {
+    const lang = pick(config.languages, input.rng);
+    const nickname = seedNickname(lang, handles, input.rng);
+    const score = dailySolved(config.daily, input.rng);
+    const timeMs = dailyTimeMs(config.daily, input.rng);
+    entries.push({
+      id: `seed_${String(input.startIndex + i).padStart(3, "0")}`,
+      nickname, score, timeMs,
+      updatedAt: new Date(start + Math.floor(input.rng() * 86_400_000)),
+      isSeed: true,
+    });
+  }
+  return entries;
 }

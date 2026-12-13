@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seeded starting results for the global rating (Phase 6).
+"""Seeded starting results for the global rating (Phase 6) and the Daily Challenge boards (Phase 7).
 
 Writes seed entries (isSeed: true) to leaderboards/{boardId}/entries/seed_NNN with the same rules as the scheduled
 function refreshSeeds (functions/src/seeds.ts, functions/src/leaderboard.ts) and the same settings
@@ -8,10 +8,15 @@ function refreshSeeds (functions/src/seeds.ts, functions/src/leaderboard.ts) and
 - scores: log-normal per mode (median, sigma), resampled above the 90th percentile, at least 1 word;
 - nicknames: generated handles (Adjective+Noun+number, or a common first name + number), never real people;
 - updatedAt: spread over the past `allTimeSpreadDays` (all time) or the current ISO week so far (weekly boards);
-- boards with `hideSeedsAtRealEntries` real entries get no seeds (and hide theirs).
+- boards with `hideSeedsAtRealEntries` real entries get no seeds (and hide theirs);
+- daily boards daily-{n} (n = 1 on 2026-12-01 UTC, both languages share one): `dailyCount` seeds, solved words from
+  `daily.solved`, times log-normal around `daily.medianSeconds` within [minSeconds, maxSeconds] (seeds stay beatable),
+  nicknames from either language, updatedAt within the board's UTC day. By default today's and tomorrow's (UTC), like
+  refreshSeeds; `--daily N[,M...]` picks days.
 
 Usage:
   python3 Tools/seed-leaderboard/seed_leaderboard.py --dry-run            # plan only, writes build/seed-leaderboard/
+  python3 Tools/seed-leaderboard/seed_leaderboard.py --dry-run --periods daily --daily 13,14   # daily boards only
   Tools/seed-leaderboard/.venv/bin/python Tools/seed-leaderboard/seed_leaderboard.py \\
       --credentials ~/.config/wordfinder/firebase-admin.json              # real run (Admin SDK)
 
@@ -34,6 +39,7 @@ HANDLES = ROOT / "functions" / "data" / "handles.json"
 OUT = ROOT / "build" / "seed-leaderboard"
 
 LIVE_MODES = {"timed2": 120, "timed5": 300, "timed10": 600}
+DAILY_EPOCH = datetime(2026, 12, 1, tzinfo=timezone.utc)   # day 1 (functions/src/boards.ts DAILY_EPOCH_MS)
 Z_90 = 1.2815515655446004
 DAY = timedelta(days=1)
 
@@ -136,6 +142,49 @@ def plan_seeds(mode: str, lang: str, count: int, start_index: int, start: dateti
     return seeds
 
 
+def daily_solved(daily: dict, rng) -> int:
+    roll = rng()
+    total = 0.0
+    for score, share in daily["solved"]:
+        total += share
+        if roll < total:
+            return score
+    return daily["solved"][-1][0]
+
+
+def daily_time_ms(daily: dict, rng) -> int:
+    for _ in range(100):
+        seconds = daily["medianSeconds"] * math.exp(daily["sigma"] * normal(rng))
+        if daily["minSeconds"] <= seconds <= daily["maxSeconds"]:
+            return js_round(seconds * 1000)
+    return js_round(daily["medianSeconds"] * 1000)
+
+
+def daily_number(now: datetime) -> int:
+    """Day number of the UTC date of `now` (1 on 2026-12-01)."""
+    day = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return (day - DAILY_EPOCH) // DAY + 1
+
+
+def daily_start(number: int) -> datetime:
+    return DAILY_EPOCH + (number - 1) * DAY
+
+
+def plan_daily_seeds(number: int, count: int, start_index: int, rng, config: dict, handles: dict) -> list[Seed]:
+    """Same draw order as planDailySeeds in seeds.ts: language, nickname, solved words, time, updatedAt."""
+    start = daily_start(number)
+    seeds = []
+    for i in range(count):
+        lang = pick(config["languages"], rng)
+        nickname = seed_nickname(lang, handles, rng)
+        score = daily_solved(config["daily"], rng)
+        time_ms = daily_time_ms(config["daily"], rng)
+        offset = math.floor(rng() * 86_400_000)
+        seeds.append(Seed(id=f"seed_{start_index + i:03d}", nickname=nickname, score=score, timeMs=time_ms,
+                          updatedAt=start + timedelta(milliseconds=offset)))
+    return seeds
+
+
 def iso_week_period(now: datetime) -> str:
     year, week, _ = now.astimezone(timezone.utc).isocalendar()
     return f"week-{year}-{week:02d}"
@@ -154,15 +203,22 @@ def weekly_target(config: dict, now: datetime) -> int:
 @dataclass
 class Job:
     board: str
-    mode: str
-    lang: str
-    period: str
+    mode: str          # "daily" for daily boards
+    lang: str | None   # None for daily boards (both languages)
+    period: str        # all | week | daily
     target: int
     start: datetime
+    number: int | None = None
 
 
-def jobs_for(now: datetime, config: dict, periods: set[str], modes: list[str], langs: list[str]) -> list[Job]:
+def jobs_for(now: datetime, config: dict, periods: set[str], modes: list[str], langs: list[str],
+             daily_numbers: list[int] | None = None) -> list[Job]:
     jobs = []
+    if "daily" in periods:
+        today = daily_number(now)
+        for n in daily_numbers if daily_numbers is not None else [today, today + 1]:
+            if n >= 1:
+                jobs.append(Job(f"daily-{n}", "daily", None, "daily", config["dailyCount"], daily_start(n), n))
     for lang in langs:
         for mode in modes:
             if mode not in LIVE_MODES or mode not in config["modes"]:
@@ -190,6 +246,8 @@ def plan_job(job: Job, board: dict, now: datetime, config: dict, handles: dict) 
     if job.period == "week" and isinstance(last, datetime) and last > start:
         start = last
     rng = Mulberry32(fnv1a(f"{job.board}|{now.astimezone(timezone.utc).date().isoformat()}"))
+    if job.period == "daily":
+        return plan_daily_seeds(job.number, missing, have, rng, config, handles)
     return plan_seeds(job.mode, job.lang, missing, have, start, now, rng, config, handles)
 
 
@@ -230,8 +288,9 @@ def run_live(jobs: list[Job], now: datetime, config: dict, handles: dict, creden
             batch.set(ref.collection("entries").document(seed.id), {
                 "nickname": seed.nickname, "score": seed.score, "timeMs": seed.timeMs,
                 "updatedAt": seed.updatedAt, "isSeed": True})
-        batch.set(ref, {"mode": job.mode, "lang": job.lang, "period": job.period,
-                        "seedCount": (board.get("seedCount", 0) or 0) + len(seeds),
+        kind = ({"kind": "daily", "number": job.number} if job.period == "daily"
+                else {"mode": job.mode, "lang": job.lang, "period": job.period})
+        batch.set(ref, {**kind, "seedCount": (board.get("seedCount", 0) or 0) + len(seeds),
                         "realCount": board.get("realCount", 0) or 0, "seedsHidden": False, "lastSeedAt": now},
                   merge=True)
         batch.commit()
@@ -242,7 +301,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--dry-run", action="store_true", help="plan only (assumes empty boards), write build/seed-leaderboard/")
     parser.add_argument("--credentials", help="service-account key (outside the repo); default GOOGLE_APPLICATION_CREDENTIALS")
-    parser.add_argument("--periods", default="all,week", help="all, week or both (default all,week)")
+    parser.add_argument("--periods", default="all,week,daily",
+                        help="any of all, week, daily (default all,week,daily)")
+    parser.add_argument("--daily", help="daily day numbers, e.g. 13,14 (default today's and tomorrow's UTC day)")
     parser.add_argument("--modes", default=",".join(LIVE_MODES), help="default timed2,timed5,timed10")
     parser.add_argument("--languages", default=None, help="default from seed-config.json (en,uk)")
     parser.add_argument("--now", help="ISO time to plan for (default: now, UTC)")
@@ -253,7 +314,10 @@ def main(argv: list[str] | None = None) -> int:
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     langs = args.languages.split(",") if args.languages else config["languages"]
-    jobs = jobs_for(now, config, set(args.periods.split(",")), args.modes.split(","), langs)
+    numbers = [int(n) for n in args.daily.split(",")] if args.daily else None
+    if numbers is not None and min(numbers) < 1:
+        parser.error("--daily: day numbers start at 1 (2026-12-01)")
+    jobs = jobs_for(now, config, set(args.periods.split(",")), args.modes.split(","), langs, numbers)
 
     if args.dry_run:
         plans = {job.board: plan_job(job, {}, now, config, handles) for job in jobs}

@@ -104,6 +104,7 @@ enum L10n {
         case .timed(minutes: 5): fiveMinutes
         case .timed(minutes: 10): tenMinutes
         case .timed(let minutes): self.minutes(minutes)
+        case .daily(let number): dailyOverline(number)
         }
     }
 }

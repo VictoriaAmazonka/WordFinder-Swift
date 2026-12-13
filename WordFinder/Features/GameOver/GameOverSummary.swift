@@ -30,7 +30,7 @@ struct GameOverSummary {
     var subtitle: String {
         let found = switch result.mode {
         case .timed(let minutes): L10n.gameOverWordsTimed(score: result.score, minutes: minutes)
-        case .freeplay: L10n.gameOverWordsFreeplay(score: result.score)
+        case .freeplay, .daily: L10n.gameOverWordsFreeplay(score: result.score) // daily games end on the Daily tab
         }
         let note: String? = switch bestNote {
         case .previousBest(let score): L10n.gameOverPreviousBest(score: score)
@@ -90,7 +90,7 @@ struct GameOverSummary {
     var shareText: String {
         let headline = switch result.mode {
         case .timed(let minutes): L10n.gameOverShareTimed(score: result.score, minutes: minutes)
-        case .freeplay: L10n.gameOverShareFreeplay(score: result.score)
+        case .freeplay, .daily: L10n.gameOverShareFreeplay(score: result.score)
         }
         var lines = [headline]
         if result.isRecord { lines.append(L10n.gameOverShareNewBest) }
@@ -102,7 +102,7 @@ struct GameOverSummary {
     var modeLabel: String {
         switch result.mode {
         case .timed(let minutes): L10n.gameOverShareMinutes(minutes)
-        case .freeplay: L10n.gameOverShareFreeplayMode
+        case .freeplay, .daily: L10n.gameOverShareFreeplayMode
         }
     }
 }

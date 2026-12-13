@@ -10,6 +10,7 @@ nonisolated final class DebugLeaderboardSource: LeaderboardSource, @unchecked Se
 
     @MainActor static var isRequested: Bool {
         UserDefaults.standard.bool(forKey: "wfFakeLeaderboard") || DebugLaunch.screen == .leaderboard
+            || DebugLaunch.screen == .daily
     }
 
     func fetchPage(boardId: String, limit: Int) async throws -> LeaderboardPage {
@@ -45,6 +46,28 @@ nonisolated final class DebugLeaderboardSource: LeaderboardSource, @unchecked Se
         ]
     }
 
+    /// Daily boards: 340 players, mostly 5/5, times log-normal around 2:30 (like the daily seeds); the player has
+    /// the DEBUG result (4/5 in 1:42).
+    func fetchDailyPage(number: Int, limit: Int) async throws -> LeaderboardPage {
+        try await Task.sleep(for: .milliseconds(350))
+        let total = 340
+        var generator = SeededGenerator(seed: UInt64(number) &* 0x9E37)
+        let rows = (0..<limit).map { index -> (id: String, nickname: String, score: Int, timeMs: Int) in
+            let share = Double(index + 1) / Double(total)
+            let seconds = 150 * exp(0.4 * Self.normalQuantile(0.1 + 0.9 * share) * -1)
+            return (id: "fake_\(index)", nickname: name(index, isUkrainian: index % 3 == 1, using: &generator),
+                    score: 5, timeMs: Int(seconds.rounded()) * 1000)
+        }.sorted { $0.timeMs < $1.timeMs }
+        return LeaderboardPage(rows: FirebaseLeaderboardSource.dailyRows(rows), total: total,
+                               me: LeaderboardStanding(score: 4, rank: 212, total: total, timeMs: 102_000))
+    }
+
+    func submitDaily(_ submission: DailySubmission) async throws -> LeaderboardStanding {
+        try await Task.sleep(for: .milliseconds(600))
+        let rank = submission.solved == 5 ? max(1, submission.timeMs / 1000 - 40) : 200 + (5 - submission.solved) * 40
+        return LeaderboardStanding(score: submission.solved, rank: min(rank, 340), total: 340, timeMs: submission.timeMs)
+    }
+
     func deleteMyData() async throws {
         try await Task.sleep(for: .milliseconds(400))
         lock.withLock { nickname = nil }
@@ -71,6 +94,16 @@ nonisolated final class DebugLeaderboardSource: LeaderboardSource, @unchecked Se
             if 0.5 * erfc(mid / 2.0.squareRoot()) > rankShare { low = mid } else { high = mid }
         }
         return max(1, Int(floor(Double(median(mode)) * exp(sigma * low))))
+    }
+
+    /// z with P(Z > z) = share, by bisection.
+    private static func normalQuantile(_ share: Double) -> Double {
+        var low = -6.0, high = 6.0
+        for _ in 0..<60 {
+            let mid = (low + high) / 2
+            if 0.5 * erfc(mid / 2.0.squareRoot()) > share { low = mid } else { high = mid }
+        }
+        return low
     }
 
     /// Place of `score` among `total` seed-like players: 1 + the share that scored more (truncated at the 90th percentile).

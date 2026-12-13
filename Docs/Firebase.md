@@ -226,9 +226,10 @@ the emulators fully offline.
 
 ## Global rating (Phase 6)
 
-Boards per mode × word language × period, plus `daily-{n}` reserved for Phase 7:
-`timed2|timed5|timed10|survival` × `en|uk` × `all|week-YYYY-WW` (ISO week, UTC), e.g. `timed5-uk-week-2026-50`.
-Survival boards exist in the scheme only; `submitScore` refuses survival and daily results until those modes ship.
+Boards per mode × word language × period, plus one `daily-{n}` board per Daily Challenge day (Phase 7, see
+"Daily Challenge" below): `timed2|timed5|timed10|survival` × `en|uk` × `all|week-YYYY-WW` (ISO week, UTC), e.g.
+`timed5-uk-week-2026-50`. Survival boards exist in the scheme only; `submitScore` refuses survival results until
+that mode ships.
 
 | Path | Written by | Read by |
 |---|---|---|
@@ -262,7 +263,7 @@ So the first players are not alone: seed entries (`isSeed: true`, ids `seed_NNN`
 About 150 per all-time board; weekly boards grow to 40 over the week. Once a board has 100 real entries, its
 seeds are hidden (`seedsHidden`, the app then queries `isSeed == false`) and no more are added.
 Settings: `functions/seed-config.json` (recalibrate from real `game_finished` data after 2–4 weeks; seed results
-never reach Analytics). Daily boards (25 seeds each) come with Phase 7.
+never reach Analytics). Daily boards get 25 seeds each (see "Daily Challenge").
 
 `Tools/seed-leaderboard/seed_leaderboard.py` follows the same rules (same RNG, identical plans): use it for the first
 fill before launch or to re-seed by hand.
@@ -285,7 +286,7 @@ Billing → Budgets, e.g. 5 USD) when you upgrade.
 3. App Check → APIs → **Cloud Functions**: monitor first; enforce once the release build sends valid tokens.
    The callables already set `enforceAppCheck: true`, so debug builds need their debug token registered
    (section 2) before they can submit.
-4. Deploy from the repo root (rules, the composite index `isSeed + score` and the functions):
+4. Deploy from the repo root (rules, the composite indexes in `firebase/firestore.indexes.json` and the functions):
    ```bash
    cd functions && npm ci && npm test && cd ..
    firebase deploy --only firestore,functions
@@ -311,3 +312,105 @@ Run `npm test` first (it builds `lib/`). The functions emulator of firebase-tool
 (`functions.config()` was removed), so the functions stay on 6.x until the CLI is updated.
 `functions/data/profanity.json` and `handles.json` are bundled in the app as `WordFinder/Resources/Profanity.json` and
 `Handles.json`; a unit test fails if the copies differ.
+
+## Daily Challenge (Phase 7)
+
+Five words a day, the same for everyone, and one shared board per day. Day `n` = 1 on 2026-12-01; the app counts
+days by the player's **local** date, the server and the tools by **UTC**.
+
+| Path | Written by | Read by |
+|---|---|---|
+| `daily/{n}` `{number, date, seed, grid: 5, words: {en: [5 ids], uk: [5 ids]}, contentVersion, publishedAt}` | `wordgen daily` (Admin SDK) | signed-in players |
+| `leaderboards/daily-{n}` `{kind: "daily", number, realCount, seedCount, seedsHidden, lastSeedAt}` | functions | signed-in players |
+| `leaderboards/daily-{n}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}` | functions only | signed-in players |
+
+- **Words** come from the daily pool: live rows with `is_daily = 1` in `Content/*.csv` (Premium, easy or medium,
+  4–8 letters; `wordgen check` enforces the rule and a pool of at least 300 per language). The words stay in normal play.
+  The pick for day `n` is deterministic (SplitMix64 shuffle of the pool, 5 consecutive ids per day, grid seed from `n`),
+  so `wordgen daily` and the app's offline fallback agree as long as they have the same content.
+- **Results**: `submitScore` with `{mode: "daily", number, lang, score: 1–5, timeMs}`. One result per player per day:
+  the first accepted result stays, a later submit (retry, the other language, a replay) gets the stored standing back
+  with `improved: false`. Checks: `n` within [UTC day − 2, UTC day + 1] (time zones), ≥ 3 s per word, ≤ 1 hour, the
+  shared rate limit. Order: more words first, then the faster time; rank = 1 + count(score > s) + count(score = s and
+  timeMs < t). `deletePlayerData` removes daily entries like any other.
+- **Seeds**: `refreshSeeds` (00:10 UTC) puts 25 seeds once on today's and tomorrow's UTC daily boards: mostly 5 words
+  (some 4 and 3), times log-normal around 150 s, never under 70 s, so a quick player beats every seed
+  (`functions/seed-config.json` → `daily`). Hidden at 100 real entries like every board.
+
+### Deploy
+
+Once, after Phase 6 is deployed (same Blaze project):
+
+```bash
+cd functions && npm ci && npm test && cd ..
+firebase deploy --only firestore,functions   # rules (daily/{n} read), the score+timeMs indexes, submitScore daily branch
+```
+
+Indexes (`firebase/firestore.indexes.json`, collection `entries`): `score desc + timeMs asc` (top 50 and the tie count
+`score == s && timeMs < t`) and `isSeed + score desc + timeMs asc` (the same once seeds are hidden). Index builds take
+a few minutes; queries fail with `FAILED_PRECONDITION` until they are ready.
+
+Seed the first daily boards by hand if you don't want to wait for 00:10 UTC:
+
+```bash
+python3 Tools/seed-leaderboard/seed_leaderboard.py --dry-run --periods daily              # today + tomorrow (UTC)
+Tools/seed-leaderboard/.venv/bin/python Tools/seed-leaderboard/seed_leaderboard.py --periods daily \
+  --credentials ~/.config/wordfinder/firebase-admin.json                                  # or --daily 13,14
+```
+
+### Publishing days ahead
+
+Publish only committed, built content (the doc records `contentVersion`; `daily` refuses a stale manifest).
+Same venv and service-account key as `publish` (sections 3 and 4 above):
+
+```bash
+python3 Tools/wordgen/wordgen.py daily --dry-run                       # 14 days from today (UTC) → build/daily/daily/{n}.json
+python3 Tools/wordgen/wordgen.py daily --dry-run --from 2026-12-20 --days 7
+Tools/wordgen/.venv/bin/python Tools/wordgen/wordgen.py daily --credentials ~/.config/wordfinder/firebase-admin.json
+```
+
+- Days before today (UTC) are never published.
+- A day already published with the same words and seed is skipped ("already published"). A day published with
+  **other** words is an error and nothing is written; `--force` overwrites it — only for a day nobody has played yet,
+  because players who already played keep their result on the same board.
+- If the pool changes (new content), future days' picks change too; days already published keep their words.
+
+Suggested schedule: once a week, publish the next 14 days (so there are always 7+ days ahead), and again right after
+publishing new content. Automating it is optional; the key must stay on the machine that runs it, never in git or in
+a CI secret you don't control. A launchd job on the Mac that holds the key, e.g.
+`~/Library/LaunchAgents/com.seniuk.wordfinder.daily.plist`:
+
+```xml
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.seniuk.wordfinder.daily</string>
+  <key>ProgramArguments</key><array>
+    <string>/path/to/WordFinder/Tools/wordgen/.venv/bin/python</string>
+    <string>/path/to/WordFinder/Tools/wordgen/wordgen.py</string>
+    <string>daily</string><string>--days</string><string>14</string>
+    <string>--credentials</string><string>/Users/you/.config/wordfinder/firebase-admin.json</string>
+  </array>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer></dict>
+  <key>StandardOutPath</key><string>/tmp/wordfinder-daily.log</string>
+  <key>StandardErrorPath</key><string>/tmp/wordfinder-daily.log</string>
+</dict></plist>
+```
+
+(`launchctl load ~/Library/LaunchAgents/com.seniuk.wordfinder.daily.plist`; the repo checkout it points at must be on
+the committed content.) A GitHub Action would need the key as a repository secret; prefer the local job.
+
+### How the app falls back
+
+- The app reads `daily/{n}` for the player's local day. It uses the doc if all 5 ids of its word language exist and
+  are live in its local database; otherwise (day not published, offline, content too old) it makes the same
+  deterministic pick from its own bundled/updated pool. So a missing day still plays; players on the same content
+  get the same words, and everyone still lands on the shared `daily-{n}` board.
+- Publishing ahead is what keeps devices with different content versions on the same words.
+
+### Tests
+
+```bash
+python3 -m unittest discover -s Tools/wordgen -p 'test_*.py'          # pool rule, picks, daily dry-run/publish (fake writer)
+python3 -m unittest discover -s Tools/seed-leaderboard -p 'test_*.py' # daily seed plans match the functions
+cd functions && npm test && cd ..                                     # daily ids, validation, seeds
+# emulator and rules tests: as in "Global rating" → Tests (they include the daily boards and daily/{n} rules)
+```

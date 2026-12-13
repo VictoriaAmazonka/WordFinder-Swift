@@ -26,10 +26,19 @@ final class LeaderboardService {
         }
     }
 
+    /// A daily result sent to `daily-{n}` and how it went (the Daily screen's rank row).
+    enum DailyState: Equatable {
+        case sending
+        case ranked(LeaderboardStanding)
+        case failed(LeaderboardError)
+    }
+
     /// Whether boards can be shown at all (Firebase on or the DEBUG fake).
     var isAvailable: Bool { source != nil }
     private(set) var nickname: String?
     private(set) var latest: LatestSubmission?
+    /// Daily submissions of this session, by day number.
+    private(set) var daily: [Int: DailyState] = [:]
     /// Bumped after a submission or deletion, so an open board reloads.
     private(set) var revision = 0
 
@@ -105,7 +114,43 @@ final class LeaderboardService {
         }
     }
 
+    /// After an on-time daily with at least one word: sends it to `daily-{n}` in the background.
+    /// Archive plays, 0 words, Firebase off or offline: nothing is sent (never queued).
+    @discardableResult
+    func submitDaily(_ result: DailyResult) -> Task<Void, Never>? {
+        guard let source, result.isOnTime, result.solved > 0 else { return nil }
+        guard isOnline() else {
+            log.info("Offline: daily result not submitted")
+            return nil
+        }
+        let submission = DailySubmission(number: result.number, language: Language(rawValue: result.language) ?? .english,
+                                         solved: result.solved, timeMs: max(result.seconds, 1) * 1000)
+        daily[result.number] = .sending
+        return Task {
+            do {
+                let standing = try await source.submitDaily(submission)
+                daily[result.number] = .ranked(standing)
+                revision += 1
+                analytics?.track(.dailyScoreSubmitted(accepted: true))
+            } catch {
+                let failure = Self.leaderboardError(error)
+                log.error("daily submitScore failed: \(String(describing: failure), privacy: .public)")
+                daily[result.number] = .failed(failure)
+                if case .refused = failure { analytics?.track(.dailyScoreSubmitted(accepted: false)) }
+            }
+        }
+    }
+
     // MARK: - Boards
+
+    func loadDailyPage(_ number: Int) async throws -> LeaderboardPage {
+        guard let source, isOnline() else { throw LeaderboardError.offline }
+        do {
+            return try await source.fetchDailyPage(number: number, limit: Self.pageSize)
+        } catch {
+            throw Self.leaderboardError(error)
+        }
+    }
 
     func loadPage(_ board: LeaderboardBoard) async throws -> LeaderboardPage {
         guard let source, isOnline() else { throw LeaderboardError.offline }
@@ -159,6 +204,7 @@ final class LeaderboardService {
         }
         setLocalNickname(nil)
         latest = nil
+        daily = [:]
         revision += 1
         analytics?.track(.ratingDataDeleted)
     }

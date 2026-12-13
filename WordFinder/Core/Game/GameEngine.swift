@@ -89,6 +89,10 @@ final class GameEngine {
     private(set) var hintsUsedThisWord = 0
     /// Words finished this round (solved and skipped), in order.
     private(set) var roundWords: [RoundWord] = []
+    /// The Daily Challenge being played (Phase 7), or `nil` for Quick play.
+    let daily: DailyPuzzle?
+    /// Daily: seconds added by hints (the clock counts up, so a hint costs time instead of taking it).
+    private(set) var penaltySeconds = 0
 
     let timer: GameTimer
     let hints: HintPolicy
@@ -108,17 +112,21 @@ final class GameEngine {
          timer: GameTimer = GameTimer(),
          isPro: @escaping () -> Bool,
          setup: GameSetup = .standard,
+         daily: DailyPuzzle? = nil,
          makeBoard: ((String, [String], Language, Int) -> [PlacedLetter])? = nil) {
         self.data = data
         self.hints = hints
         self.timer = timer
         self.isPro = isPro
-        self.setup = setup
+        // Daily boards are always the standard 5×5, whatever the Quick play setup.
+        self.setup = daily == nil ? setup : GameSetup(categoryId: nil, difficulty: .medium, grid: DailyPicker.grid)
+        self.daily = daily
         self.makeBoard = makeBoard ?? { target, noise, language, size in
             WordFitter.makeBoard(target: target, noise: noise, language: language, gridSize: size,
                                  rng: SystemRandomNumberGenerator())
         }
-        let blank = WordFitter.makeBoard(target: "", noise: [], language: data.language, gridSize: setup.grid.side,
+        let blank = WordFitter.makeBoard(target: "", noise: [], language: daily?.language ?? data.language,
+                                         gridSize: self.setup.grid.side,
                                          rng: SystemRandomNumberGenerator())
         tiles = blank.map(Tile.init)
         timer.onTimeOver = { [weak self] in self?.endGame() }
@@ -130,6 +138,10 @@ final class GameEngine {
     /// Hints left for the current word.
     var hintsLeft: Int { hints.hintsLeft }
     var secondsLeft: Int { timer.secondsLeft }
+    /// Daily: the clock shown in the header (seconds played plus hint penalties).
+    var dailyClockSeconds: Int { timer.elapsedSeconds + penaltySeconds }
+    /// Daily: index of the word on screen (0–4), or 5 once the round is over.
+    var dailyWordIndex: Int { roundWords.count }
 
     /// Selected tiles in answer order (gaps skipped). Used for the path line.
     var selectedPath: [Int] { slots.compactMap { $0 } }
@@ -166,6 +178,7 @@ final class GameEngine {
         score = 0
         result = nil
         roundWords = []
+        penaltySeconds = 0
         nextWord()
         guard !isOver else { return }
         timer.start(seconds: mode.seconds)
@@ -178,6 +191,10 @@ final class GameEngine {
     /// (`WordFilter.fallbacks`); when every level is played out, skipped words come back
     /// (`resetPlayed`). Ends the game when every word that fits has been answered.
     func nextWord() {
+        if let daily {
+            nextDailyWord(daily)
+            return
+        }
         var word = dealWord()
         if word == nil, data.resetPlayed() > 0 {
             word = dealWord()
@@ -211,11 +228,15 @@ final class GameEngine {
         if let total = mode.seconds {
             elapsed = max(0, total - timer.secondsLeft)
         } else {
-            elapsed = timer.elapsedSeconds
+            elapsed = timer.elapsedSeconds + penaltySeconds
         }
         // Read the best score before saving this one, so a new record can be detected.
-        let previousBest = data.bestScore(duration: mode.storedDuration)
-        data.addScore(score, duration: mode.storedDuration)
+        // Daily results are kept by `DailyService`, never in the score tables.
+        var previousBest: Int?
+        if daily == nil {
+            previousBest = data.bestScore(duration: mode.storedDuration)
+            data.addScore(score, duration: mode.storedDuration)
+        }
         result = GameResult(score: score, mode: mode, previousBest: previousBest,
                             words: roundWords, elapsedSeconds: elapsed)
     }
@@ -285,7 +306,10 @@ final class GameEngine {
         guard let target = tileIndex(forPosition: firstEmptyPosition) else { return }
         hintedTile = target
         onEvent?(.hintShown(tile: target, spent: true))
-        if !mode.isFreeplay {
+        if daily != nil {
+            penaltySeconds += hintPenaltySeconds
+            onEvent?(.penalty(seconds: hintPenaltySeconds))
+        } else if !mode.isFreeplay {
             timer.addPenalty(seconds: hintPenaltySeconds)
             onEvent?(.penalty(seconds: hintPenaltySeconds))
         }
@@ -320,6 +344,24 @@ final class GameEngine {
     }
 
     // MARK: - Internals
+
+    /// Daily: the next of the day's five words on its seeded board; the round ends after the fifth.
+    /// Daily words are not marked played (Quick play may still deal them); a solved one counts as found.
+    private func nextDailyWord(_ daily: DailyPuzzle) {
+        let index = roundWords.count
+        guard daily.words.indices.contains(index) else {
+            endGame()
+            return
+        }
+        guessWord = daily.words[index]
+        slots = []
+        hintedTile = nil
+        hintsUsedThisWord = 0
+        isCurrentWordTouched = false
+        tiles = daily.board(at: index).map(Tile.init)
+        hints.prepare(forWordLength: guessWord.word.count)
+        wordSerial += 1
+    }
 
     private func dealWord() -> GameWord? {
         for filter in wordFilter.fallbacks {

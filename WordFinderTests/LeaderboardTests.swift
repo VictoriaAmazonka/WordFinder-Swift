@@ -36,6 +36,13 @@ final class FakeLeaderboardSource: LeaderboardSource, @unchecked Sendable {
         deletions += 1
         storedNickname = nil
     }
+
+    var dailySubmissions: [DailySubmission] = []
+    func submitDaily(_ submission: DailySubmission) async throws -> LeaderboardStanding {
+        dailySubmissions.append(submission)
+        if let submitError { throw submitError }
+        return LeaderboardStanding(score: submission.solved, rank: 3, total: 25, timeMs: submission.timeMs)
+    }
 }
 
 /// Global rating (Phase 6): board ids, nickname rules, submitting, nickname, deleting, parsing the functions' answers.

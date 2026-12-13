@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boardId, boardsForGame, isoWeek, parseBoardId, weekPeriod, weekStart } from "../../src/boards";
+import { boardId, boardsForGame, dailyBoardId, dailyNumber, dailyStart, isoWeek, parseBoardId, weekPeriod, weekStart } from "../../src/boards";
 
 test("ISO weeks, including years whose week 1 starts in December or ends in January", () => {
   assert.deepEqual(isoWeek(new Date("2026-12-13T12:00:00Z")), { year: 2026, week: 50 });
@@ -30,4 +30,16 @@ test("board ids parse back; anything else is refused", () => {
   for (const bad of ["timed3-en-all", "timed5-de-all", "timed5-en-week-2026-54", "timed5-en-week-26-5", "daily-0", "daily-x", ""]) {
     assert.equal(parseBoardId(bad), null, bad);
   }
+});
+
+test("daily day numbers: 1 on 2026-12-01 (UTC), board daily-{n}", () => {
+  assert.equal(dailyNumber(new Date("2026-12-01T00:00:00Z")), 1);
+  assert.equal(dailyNumber(new Date("2026-12-01T23:59:59Z")), 1);
+  assert.equal(dailyNumber(new Date("2026-12-13T10:00:00Z")), 13);
+  assert.equal(dailyNumber(new Date("2027-01-01T00:00:00Z")), 32);
+  assert.equal(dailyNumber(new Date("2027-12-01T00:00:00Z")), 366);
+  assert.equal(dailyNumber(new Date("2026-11-30T23:59:59Z")), 0);
+  assert.equal(dailyStart(32).toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(dailyBoardId(13), "daily-13");
+  assert.deepEqual(parseBoardId(dailyBoardId(300)), { kind: "daily", number: 300 });
 });

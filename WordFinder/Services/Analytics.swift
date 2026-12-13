@@ -31,6 +31,16 @@ enum AnalyticsEvent: Equatable {
     case scoreSubmitted(mode: LeaderboardMode, accepted: Bool)
     case nicknameSet
     case ratingDataDeleted
+    /// Daily Challenge (Phase 7). `source`: `published` (Firestore) or `bundled` (fallback pick); `archive`: a past day.
+    case dailyStarted(number: Int, source: String, isArchive: Bool)
+    case dailyFinished(number: Int, solved: Int, seconds: Int, isOnTime: Bool)
+    case dailyShared(number: Int)
+    /// `score_submitted` for a daily result (`mode = daily`).
+    case dailyScoreSubmitted(accepted: Bool)
+    /// A Premium streak freeze bridged a missed day.
+    case streakFreezeUsed(number: Int)
+    /// The notification permission prompt was answered (asked after the 2nd daily or from Me).
+    case reminderPermission(granted: Bool)
 
     var name: String {
         switch self {
@@ -54,9 +64,14 @@ enum AnalyticsEvent: Equatable {
         case .entitlementRevoked: "entitlement_revoked"
         case .contentUpdated: "content_updated"
         case .leaderboardViewed: "leaderboard_viewed"
-        case .scoreSubmitted: "score_submitted"
+        case .scoreSubmitted, .dailyScoreSubmitted: "score_submitted"
         case .nicknameSet: "nickname_set"
         case .ratingDataDeleted: "rating_data_deleted"
+        case .dailyStarted: "daily_started"
+        case .dailyFinished: "daily_finished"
+        case .dailyShared: "daily_shared"
+        case .streakFreezeUsed: "streak_freeze_used"
+        case .reminderPermission: "reminder_permission"
         }
     }
 
@@ -77,6 +92,13 @@ enum AnalyticsEvent: Equatable {
         case .leaderboardViewed(let mode, let period, let source):
             ["mode": "\(mode.minutes)", "period": period.rawValue, "source": source]
         case .scoreSubmitted(let mode, let accepted): ["mode": "\(mode.minutes)", "accepted": "\(accepted)"]
+        case .dailyStarted(let number, let source, let isArchive):
+            ["number": "\(number)", "source": source, "archive": "\(isArchive)"]
+        case .dailyFinished(let number, let solved, let seconds, let isOnTime):
+            ["number": "\(number)", "solved": "\(solved)", "seconds": "\(seconds)", "on_time": "\(isOnTime)"]
+        case .dailyShared(let number), .streakFreezeUsed(let number): ["number": "\(number)"]
+        case .reminderPermission(let granted): ["granted": "\(granted)"]
+        case .dailyScoreSubmitted(let accepted): ["mode": "daily", "accepted": "\(accepted)"]
         default: [:]
         }
     }
@@ -99,6 +121,13 @@ enum AnalyticsEvent: Equatable {
         case .leaderboardViewed(let mode, let period, let source):
             ["mode": .int(mode.minutes), "period": .string(period.rawValue), "source": .string(source)]
         case .scoreSubmitted(let mode, let accepted): ["mode": .int(mode.minutes), "accepted": .bool(accepted)]
+        case .dailyStarted(let number, let source, let isArchive):
+            ["number": .int(number), "source": .string(source), "archive": .bool(isArchive)]
+        case .dailyFinished(let number, let solved, let seconds, let isOnTime):
+            ["number": .int(number), "solved": .int(solved), "seconds": .int(seconds), "on_time": .bool(isOnTime)]
+        case .dailyShared(let number), .streakFreezeUsed(let number): ["number": .int(number)]
+        case .reminderPermission(let granted): ["granted": .bool(granted)]
+        case .dailyScoreSubmitted(let accepted): ["mode": .string("daily"), "accepted": .bool(accepted)]
         default: [:]
         }
     }
@@ -199,6 +228,8 @@ enum PaywallSource: String, Identifiable, CaseIterable {
     /// Premium entry points on Home / Me.
     case home
     case me
+    /// The locked Daily archive row (Phase 7): past puzzles are Premium.
+    case dailyArchive = "daily_archive"
 
     var id: String { rawValue }
 }

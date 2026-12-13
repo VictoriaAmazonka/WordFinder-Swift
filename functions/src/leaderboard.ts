@@ -1,16 +1,24 @@
-// Firestore side of the global rating (Phase 6). The HTTPS wrappers are in index.ts; this file takes a
+// Firestore side of the global rating (Phase 6) and the Daily Challenge boards (Phase 7). The HTTPS wrappers are in index.ts; this file takes a
 // Firestore instance so the emulator tests (test/emulator) can call it directly.
 //
 // Collections (clients can only read leaderboards and write their own players/{uid} nickname; firestore.rules):
 //   players/{uid}                          {nickname, createdAt}                       written by the app
 //   playerMeta/{uid}                       {boards[], lastSubmitAt, windowStart, windowCount}  server only
 //   leaderboards/{boardId}                 {mode, lang, period, realCount, seedCount, seedsHidden, lastSeedAt}
+//   leaderboards/daily-{n}                 {kind: "daily", number, realCount, seedCount, seedsHidden, lastSeedAt}
 //   leaderboards/{boardId}/entries/{uid}   {nickname, score, timeMs, updatedAt, isSeed}
+// Mode boards keep each player's best (score, then time). A daily board keeps a player's FIRST accepted result
+// and orders by score desc, then timeMs asc.
 import { FieldValue, Firestore, Timestamp, Transaction } from "firebase-admin/firestore";
-import { boardsForGame, Lang, LIVE_MODES, Mode, parseBoardId, weekPeriod, weekStart, boardId as makeBoardId } from "./boards";
+import {
+  boardsForGame, dailyBoardId, dailyNumber, Lang, LIVE_MODES, Mode, parseBoardId, weekPeriod, weekStart, boardId as makeBoardId,
+} from "./boards";
 import { Handles, hash32, ProfanityFilter, publicNickname } from "./nickname";
-import { makeRng, planSeeds, SeedConfig, seedsVisible, weeklyTarget } from "./seeds";
-import { checkJump, checkPlausible, checkRate, isBetter, parseSubmission, RateState, Rejection, StoredEntry } from "./validation";
+import { makeRng, planDailySeeds, planSeeds, SeedConfig, SeedEntry, seedsVisible, weeklyTarget } from "./seeds";
+import {
+  checkDailyPlausible, checkJump, checkPlausible, checkRate, isBetter, isDailyPayload, parseDailySubmission, parseSubmission,
+  RateState, Rejection, StoredEntry,
+} from "./validation";
 
 export interface Context {
   db: Firestore;
@@ -21,9 +29,11 @@ export interface Context {
 
 export interface BoardStanding {
   boardId: string;
-  period: "all" | "week";
-  /** The player's best on this board (may be an older, better result). */
+  period: "all" | "week" | "daily";
+  /** The player's best on this board (may be an older, better result); on a daily board the first result. */
   score: number;
+  /** Daily boards only: the stored result's time (ties on score are ordered by it). */
+  timeMs?: number;
   /** This game improved the stored best. */
   improved: boolean;
   /** 1-based; ties share a rank. Counts seeds while the board still shows them. */
@@ -42,18 +52,25 @@ function asEntry(data: FirebaseFirestore.DocumentData | undefined): StoredEntry 
   return { score: data.score, timeMs: typeof data.timeMs === "number" ? data.timeMs : Number.MAX_SAFE_INTEGER };
 }
 
-/** Rank and size of a board as players see it (seeds hidden once enough real players arrived). */
-export async function standing(db: Firestore, board: string, score: number, seedsHidden: boolean) {
+/**
+ * Rank and size of a board as players see it (seeds hidden once enough real players arrived).
+ * Mode boards: 1 + count(score > s), ties share a rank. Daily boards (pass `timeMs`):
+ * 1 + count(score > s) + count(score == s && timeMs < t).
+ */
+export async function standing(db: Firestore, board: string, score: number, seedsHidden: boolean, timeMs?: number) {
   let entries: FirebaseFirestore.Query = db.collection("leaderboards").doc(board).collection("entries");
   if (seedsHidden) entries = entries.where("isSeed", "==", false);
-  const [above, total] = await Promise.all([
+  const [above, faster, total] = await Promise.all([
     entries.where("score", ">", score).count().get(),
+    timeMs === undefined ? Promise.resolve(undefined)
+      : entries.where("score", "==", score).where("timeMs", "<", timeMs).count().get(),
     entries.count().get(),
   ]);
-  return { rank: above.data().count + 1, total: total.data().count };
+  return { rank: above.data().count + (faster?.data().count ?? 0) + 1, total: total.data().count };
 }
 
 export async function submitScore(ctx: Context, uid: string, data: unknown, now = new Date()): Promise<SubmitResult> {
+  if (isDailyPayload(data)) return submitDaily(ctx, uid, data, now);
   const parsed = parseSubmission(data);
   if ("code" in parsed) return { ok: false, rejection: parsed };
   const plausible = checkPlausible(parsed);
@@ -121,6 +138,58 @@ export async function submitScore(ctx: Context, uid: string, data: unknown, now 
   return { ok: true, standings };
 }
 
+/**
+ * Daily Challenge result (Phase 7) for the shared board daily-{n}. The first accepted result stays: a later
+ * submit (a retry, another language, a replay) gets the stored standing back with improved = false, and is not
+ * rate-limited. No jump check (5 words at most).
+ */
+async function submitDaily(ctx: Context, uid: string, data: unknown, now: Date): Promise<SubmitResult> {
+  const parsed = parseDailySubmission(data);
+  if ("code" in parsed) return { ok: false, rejection: parsed };
+  const plausible = checkDailyPlausible(parsed, now);
+  if (plausible) return { ok: false, rejection: plausible };
+
+  const { db } = ctx;
+  const board = dailyBoardId(parsed.number);
+  const metaRef = db.collection("playerMeta").doc(uid);
+  const boardRef = db.collection("leaderboards").doc(board);
+
+  const outcome = await db.runTransaction(async (tx: Transaction) => {
+    const [metaSnap, playerSnap, entrySnap, boardSnap] = await tx.getAll(
+      metaRef, db.collection("players").doc(uid), entryRef(db, board, uid), boardRef);
+    const boardData = boardSnap.data() ?? {};
+    const storedReal = typeof boardData.realCount === "number" ? boardData.realCount : 0;
+    const existing = asEntry(entrySnap.data());
+    if (existing) {
+      const seedsHidden = boardData.seedsHidden === true || !seedsVisible(storedReal, ctx.config);
+      return { result: { best: existing, improved: false, seedsHidden } };
+    }
+    const meta = (metaSnap.data() ?? {}) as RateState;
+    const rate = checkRate(parsed, meta, now.getTime());
+    if (rate.rejection) {
+      tx.set(metaRef, rate.next, { merge: true });
+      return { rejection: rate.rejection };
+    }
+    const nickname = publicNickname(uid, playerSnap.data()?.nickname, ctx.filter, ctx.handles);
+    const candidate = { score: parsed.score, timeMs: parsed.timeMs };
+    const realCount = storedReal + 1;
+    const seedsHidden = boardData.seedsHidden === true || !seedsVisible(realCount, ctx.config);
+    tx.set(entryRef(db, board, uid), { nickname, ...candidate, updatedAt: Timestamp.fromDate(now), isSeed: false });
+    tx.set(boardRef, { kind: "daily", number: parsed.number, realCount, seedsHidden, updatedAt: Timestamp.fromDate(now) },
+      { merge: true });
+    tx.set(metaRef, { ...rate.next, boards: FieldValue.arrayUnion(board) }, { merge: true });
+    return { result: { best: candidate, improved: true, seedsHidden } };
+  });
+
+  if (outcome.rejection) return { ok: false, rejection: outcome.rejection };
+  const { best, improved, seedsHidden } = outcome.result!;
+  const { rank, total } = await standing(db, board, best.score, seedsHidden, best.timeMs);
+  return {
+    ok: true,
+    standings: [{ boardId: board, period: "daily", score: best.score, timeMs: best.timeMs, improved, rank, total }],
+  };
+}
+
 /** Apple 5.1.1(v): removes players/{uid}, playerMeta/{uid} and every entry of the player. */
 export async function deletePlayerData(ctx: Context, uid: string): Promise<{ deletedEntries: number }> {
   const { db } = ctx;
@@ -162,27 +231,34 @@ export async function propagateNickname(ctx: Context, uid: string, stored: unkno
   return updated;
 }
 
+type SeedJob =
+  | { kind: "mode"; board: string; mode: Mode; lang: Lang; target: number; from: Date; period: string }
+  | { kind: "daily"; board: string; number: number; target: number };
+
 /**
  * Scheduled (daily): tops up seeds on the live boards. All-time boards get `allTimeCount` seeds once;
- * the current week's board grows towards `weeklyCount` over the week. Boards with enough real players
- * get none (and hide the ones they have).
+ * the current week's board grows towards `weeklyCount` over the week; today's and tomorrow's daily boards
+ * (UTC day numbers) get `dailyCount` once. Boards with enough real players get none (and hide the ones they have).
  */
 export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Record<string, number>> {
   const { db, config } = ctx;
   const added: Record<string, number> = {};
-  const jobs: { board: string; mode: Mode; lang: Lang; target: number; from: Date; period: string }[] = [];
+  const jobs: SeedJob[] = [];
   for (const lang of config.languages) {
     for (const mode of LIVE_MODES) {
       if (!config.modes[mode]) continue;
       jobs.push({
-        board: makeBoardId(mode, lang, "all"), mode, lang, period: "all", target: config.allTimeCount,
+        kind: "mode", board: makeBoardId(mode, lang, "all"), mode, lang, period: "all", target: config.allTimeCount,
         from: new Date(now.getTime() - config.allTimeSpreadDays * 86_400_000),
       });
       jobs.push({
-        board: makeBoardId(mode, lang, weekPeriod(now)), mode, lang, period: "week",
+        kind: "mode", board: makeBoardId(mode, lang, weekPeriod(now)), mode, lang, period: "week",
         target: weeklyTarget(config, now), from: weekStart(now),
       });
     }
+  }
+  for (const number of [dailyNumber(now), dailyNumber(now) + 1]) {
+    if (number >= 1) jobs.push({ kind: "daily", board: dailyBoardId(number), number, target: config.dailyCount });
   }
   for (const job of jobs) {
     const boardRef = db.collection("leaderboards").doc(job.board);
@@ -198,11 +274,16 @@ export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Reco
       added[job.board] = 0;
       continue;
     }
-    const lastSeedAt: Date | undefined = data.lastSeedAt instanceof Timestamp ? data.lastSeedAt.toDate() : undefined;
-    const from = job.period === "week" && lastSeedAt && lastSeedAt > job.from ? lastSeedAt : job.from;
     const rng = makeRng(hash32(`${job.board}|${now.toISOString().slice(0, 10)}`));
-    const seeds = planSeeds({ mode: job.mode, lang: job.lang, count: missing, startIndex: seedCount, from, to: now, rng },
-      config, ctx.handles);
+    let seeds: SeedEntry[];
+    if (job.kind === "daily") {
+      seeds = planDailySeeds({ number: job.number, count: missing, startIndex: seedCount, rng }, config, ctx.handles);
+    } else {
+      const lastSeedAt: Date | undefined = data.lastSeedAt instanceof Timestamp ? data.lastSeedAt.toDate() : undefined;
+      const from = job.period === "week" && lastSeedAt && lastSeedAt > job.from ? lastSeedAt : job.from;
+      seeds = planSeeds({ mode: job.mode, lang: job.lang, count: missing, startIndex: seedCount, from, to: now, rng },
+        config, ctx.handles);
+    }
     const batch = db.batch();
     for (const seed of seeds) {
       batch.set(boardRef.collection("entries").doc(seed.id), {
@@ -210,9 +291,10 @@ export async function refreshSeeds(ctx: Context, now = new Date()): Promise<Reco
         updatedAt: Timestamp.fromDate(seed.updatedAt), isSeed: true,
       });
     }
+    const kind = job.kind === "daily" ? { kind: "daily", number: job.number }
+      : { mode: job.mode, lang: job.lang, period: job.period };
     batch.set(boardRef, {
-      mode: job.mode, lang: job.lang, period: job.period, seedCount: seedCount + seeds.length,
-      realCount, seedsHidden: false, lastSeedAt: Timestamp.fromDate(now),
+      ...kind, seedCount: seedCount + seeds.length, realCount, seedsHidden: false, lastSeedAt: Timestamp.fromDate(now),
     }, { merge: true });
     await batch.commit();
     added[job.board] = seeds.length;

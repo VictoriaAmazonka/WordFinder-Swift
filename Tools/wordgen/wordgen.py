@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """wordgen: checks the word content in Content/ and builds the bundled Words.db from it.
 
-Not shipped with the app. check/build/verify/stats use the Python 3 standard library only (3.9+);
-publish needs firebase-admin in Tools/wordgen/.venv (see Tools/wordgen/README.md) unless --dry-run.
+Not shipped with the app. check/build/verify/stats/daily --dry-run use the Python 3 standard library only (3.9+);
+publish and daily need firebase-admin in Tools/wordgen/.venv (see Tools/wordgen/README.md) unless --dry-run.
 
     python3 Tools/wordgen/wordgen.py check            # validate Content/*.csv (exit 1 on errors)
     python3 Tools/wordgen/wordgen.py build            # check, then write Words.db, Content/manifest.json and
@@ -11,6 +11,12 @@ publish needs firebase-admin in Tools/wordgen/.venv (see Tools/wordgen/README.md
     python3 Tools/wordgen/wordgen.py stats            # counts per language, category and difficulty
     python3 Tools/wordgen/wordgen.py publish --dry-run                 # write packs to build/publish/, upload nothing
     Tools/wordgen/.venv/bin/python Tools/wordgen/wordgen.py publish --credentials ~/.config/wordfinder/firebase-admin.json
+    python3 Tools/wordgen/wordgen.py daily --dry-run                   # write daily/{n} docs to build/daily/
+    Tools/wordgen/.venv/bin/python Tools/wordgen/wordgen.py daily --credentials ~/.config/wordfinder/firebase-admin.json
+
+daily (Phase 7, Docs/Firebase.md): Firestore daily/{n} for --days days (default 14) from --from (default today UTC),
+n = 1 on 2026-12-01. Words come from the daily pool (live rows with is_daily = 1) with the same deterministic pick as
+the app's offline fallback. Past days are never published; a published day with other words is an error unless --force.
 
 publish (Phase 4, Docs/Firebase.md): one FULL pack per language, Storage content/{lang}/v{N}.json (compact UTF-8
 JSON: format, lang, version, categories, corrections, words sorted by id, retired rows included), then the
@@ -24,7 +30,9 @@ Content/{en,uk}.csv columns:
   - category:    id from Content/categories.csv (shared by both languages).
   - complexity:  easy | medium | hard.
   - is_pro:      0 = free word, 1 = Premium.
-  - is_daily:    1 = reserved for the Daily Challenge pool (Phase 7).
+  - is_daily:    1 = in the Daily Challenge pool (Phase 7): only live, is_pro = 1, easy/medium, 4-8 letters
+                 (`check` enforces it and a pool of at least 300). Changing the pool reshuffles the offline picks
+                 of future days; published daily/{n} docs keep theirs.
   - added_in:    content version that first shipped the row (1 = the 1.x database).
   - retired:     empty for live words; otherwise the reason. Retired rows stay in the database (progress is
                  keyed by id) but the app never deals them. Use this instead of deleting or changing a word.
@@ -70,6 +78,8 @@ MIN_LEN, MAX_LEN_5x5 = 4, 10  # longer words are tagged for the 6x6 grid
 MAX_CLUE_WORDS = 12
 MIN_CATEGORY_WORDS = 50
 FREE_CATEGORIES = 5           # categories open to free players (the app locks the rest, Phase 5)
+DAILY_MIN_LEN, DAILY_MAX_LEN = 4, 8   # daily pool rule (Phase 7): live, is_pro = 1, easy/medium, 4-8 letters
+MIN_DAILY_POOL = 300
 LETTER_COUNT = re.compile(r"\d+\s*(letter|літер|букв)", re.IGNORECASE)
 CLUE_TOKENS = re.compile(r"[\w'’ʼ-]+")
 
@@ -198,6 +208,7 @@ def check(baseline_ref: str | None = "HEAD", quiet=False) -> tuple[list[str], li
         seen_ids: set[int] = set()
         seen_words: dict[str, int] = {}
         per_category = collections.Counter()
+        daily_pool = 0
         for r in rows:
             try:
                 rid = int(r["id"])
@@ -223,6 +234,8 @@ def check(baseline_ref: str | None = "HEAD", quiet=False) -> tuple[list[str], li
             except ValueError:
                 errors.append(f"{tag}: bad category {r['category']!r}")
             if r["retired"].strip():
+                if r["is_daily"] == "1":
+                    warnings.append(f"{tag}: retired row has is_daily = 1 (left out of the daily pool)")
                 continue  # kept for progress only; the rules below apply to live words
 
             word = r["word"].strip()
@@ -246,7 +259,15 @@ def check(baseline_ref: str | None = "HEAD", quiet=False) -> tuple[list[str], li
                 errors.append(f"{tag}: easier_clue equals clue")
             if r["category"].isdigit():
                 per_category[int(r["category"])] += 1
+            if r["is_daily"] == "1":
+                if fits_daily(r):
+                    daily_pool += 1
+                else:
+                    errors.append(f"{tag} ({word}): is_daily = 1 needs is_pro = 1, easy or medium and "
+                                  f"{DAILY_MIN_LEN}-{DAILY_MAX_LEN} letters")
 
+        if daily_pool < MIN_DAILY_POOL:
+            errors.append(f"{where}: daily pool has {daily_pool} live words (min {MIN_DAILY_POOL})")
         for c in categories:
             if per_category[c["id"]] < MIN_CATEGORY_WORDS:
                 errors.append(f"{where}: category {c['id']} {c['name_' + lang]} has {per_category[c['id']]} live words (min {MIN_CATEGORY_WORDS})")
@@ -264,6 +285,12 @@ def check(baseline_ref: str | None = "HEAD", quiet=False) -> tuple[list[str], li
             if not base and not quiet:
                 warnings.append(f"{where}: no baseline at {baseline_ref}; id stability not checked")
     return errors, warnings
+
+
+def fits_daily(r: dict) -> bool:
+    """The Phase 7 daily pool rule (phase7 contract): live, Premium, easy or medium, 4-8 letters."""
+    return (not r["retired"].strip() and r["is_pro"] == "1" and r["complexity"] in ("easy", "medium")
+            and DAILY_MIN_LEN <= len(r["word"].strip()) <= DAILY_MAX_LEN)
 
 
 def report(errors, warnings, quiet=False) -> bool:
@@ -702,20 +729,225 @@ def publish(args, uploader_factory=None) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- daily (Phase 7: Daily Challenge)
+#
+# The pick is shared with the app (offline fallback) and must match it exactly: phase 7 contract.
+#   pool(lang)  = ids of live rows with is_daily = 1, ascending
+#   order(lang) = Fisher-Yates over the pool with SplitMix64(DAILY_SEED_BASE + langIndex), i from count-1 to 1
+#   ids(n)      = 5 consecutive entries of order starting at ((n-1) * 5) % count, wrapping
+#   seed(n)     = SplitMix64(n).next() >> 32
+# Firestore daily/{n}: {number, date (UTC), seed, grid, words: {en, uk}, contentVersion, publishedAt}.
+
+DAILY_EPOCH = (2026, 12, 1)                 # day n = 1 (UTC for the server and this tool)
+DAILY_SEED_BASE = 0x5EEDDA1100000000
+DAILY_LANG_INDEX = {"en": 0, "uk": 1}
+DAILY_WORDS = 5
+DAILY_GRID = 5
+DAILY_DEFAULT_DAYS = 14
+DAILY_COLLECTION = "daily"
+DAILY_OUT = os.path.join(ROOT, "build", "daily")   # gitignored (build/)
+DAILY_COMPARE = ("number", "date", "seed", "grid", "words")   # fields that make two daily docs "the same day"
+MASK64 = (1 << 64) - 1
+
+
+class SplitMix64:
+    """Same as the app's Swift SplitMix64."""
+
+    def __init__(self, seed: int):
+        self.state = seed & MASK64
+
+    def next(self) -> int:
+        self.state = (self.state + 0x9E3779B97F4A7C15) & MASK64
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK64
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK64
+        return z ^ (z >> 31)
+
+
+def daily_pool(lang: str, rows: list[dict] | None = None) -> list[int]:
+    rows = load_words(lang) if rows is None else rows
+    return sorted(int(r["id"]) for r in rows if r["is_daily"] == "1" and not r["retired"].strip())
+
+
+def daily_order(lang: str, pool: list[int]) -> list[int]:
+    order = list(pool)
+    rng = SplitMix64(DAILY_SEED_BASE + DAILY_LANG_INDEX[lang])
+    for i in range(len(order) - 1, 0, -1):
+        j = rng.next() % (i + 1)
+        order[i], order[j] = order[j], order[i]
+    return order
+
+
+def daily_ids(order: list[int], n: int) -> list[int]:
+    if not order:
+        raise ValueError("empty daily pool")
+    start = ((n - 1) * DAILY_WORDS) % len(order)
+    return [order[(start + k) % len(order)] for k in range(DAILY_WORDS)]
+
+
+def daily_seed(n: int) -> int:
+    return SplitMix64(n).next() >> 32
+
+
+def _date(value):
+    import datetime
+    return value if isinstance(value, datetime.date) else datetime.date.fromisoformat(value)
+
+
+def day_number(day) -> int:
+    """n for a calendar date (n = 1 on 2026-12-01). Dates before the epoch give n <= 0."""
+    import datetime
+    return (_date(day) - datetime.date(*DAILY_EPOCH)).days + 1
+
+
+def day_date(n: int) -> str:
+    import datetime
+    return (datetime.date(*DAILY_EPOCH) + datetime.timedelta(days=n - 1)).isoformat()
+
+
+def utc_today():
+    import datetime
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def daily_orders() -> dict[str, list[int]]:
+    return {lang: daily_order(lang, daily_pool(lang)) for lang in LANGS}
+
+
+def daily_doc(n: int, orders: dict[str, list[int]], content_version: int) -> dict:
+    """The Firestore daily/{n} fields, without publishedAt (the writer adds it)."""
+    return {"number": n, "date": day_date(n), "seed": daily_seed(n), "grid": DAILY_GRID,
+            "words": {lang: daily_ids(orders[lang], n) for lang in LANGS}, "contentVersion": content_version}
+
+
+def same_day(a: dict, b: dict) -> bool:
+    return all(a.get(k) == b.get(k) for k in DAILY_COMPARE)
+
+
+class FirebaseDailyWriter:
+    """Writes daily/{n} with the Admin SDK (Firestore only). Tests pass a fake with read_daily/write_daily."""
+
+    def __init__(self, credentials_path: str):
+        try:
+            import firebase_admin
+            from firebase_admin import credentials, firestore
+        except ImportError as e:
+            raise PublishError(VENV_HINT.replace("publish ...", "daily ...")) from e
+        app = firebase_admin.initialize_app(credentials.Certificate(credentials_path), name="wordgen-daily")
+        self._firestore = firestore
+        self._db = firestore.client(app)
+
+    def _doc(self, n: int):
+        return self._db.collection(DAILY_COLLECTION).document(str(n))
+
+    def read_daily(self, n: int) -> dict | None:
+        snap = self._doc(n).get()
+        return snap.to_dict() if snap.exists else None
+
+    def write_daily(self, n: int, doc: dict) -> None:
+        self._doc(n).set({**doc, "publishedAt": self._firestore.SERVER_TIMESTAMP})
+
+
+def upload_daily(writer, docs: list[dict], force: bool) -> dict[str, list[int]]:
+    """Reads every day first; refuses (writes nothing) when a published day has other words, unless force.
+    Returns {"written": [n...], "skipped": [n...]}."""
+    plan, conflicts, skipped = [], [], []
+    for doc in docs:
+        existing = writer.read_daily(doc["number"])
+        if existing is None:
+            plan.append(doc)
+        elif same_day(existing, doc):
+            skipped.append(doc["number"])
+        elif force:
+            plan.append(doc)
+        else:
+            conflicts.append(doc["number"])
+    if conflicts:
+        raise PublishError(f"daily/{', '.join(map(str, conflicts))} already published with other words or seed. "
+                           "Players may have played them; pass --force only if that day has not started anywhere.")
+    for doc in plan:
+        writer.write_daily(doc["number"], doc)
+        print(f"  wrote Firestore {DAILY_COLLECTION}/{doc['number']} ({doc['date']})")
+    for n in skipped:
+        print(f"  {DAILY_COLLECTION}/{n}: already published (same words)")
+    return {"written": [d["number"] for d in plan], "skipped": skipped}
+
+
+def daily(args, uploader_factory=None, today=None) -> int:
+    errors, warnings = check(args.baseline or None, quiet=True)
+    if not report(errors, warnings, quiet=True):
+        print("daily stopped: fix the errors first")
+        return 1
+    fresh, manifest = manifest_is_fresh()
+    if not fresh:
+        print("daily stopped: Content/manifest.json is stale for Content/*.csv. "
+              "Run `python3 Tools/wordgen/wordgen.py build`, commit, then publish days.")
+        return 1
+    today = _date(today) if today is not None else utc_today()
+    try:
+        start = _date(args.date_from) if args.date_from else today
+    except ValueError:
+        print(f"daily stopped: --from must be YYYY-MM-DD, got {args.date_from!r}")
+        return 1
+    if args.days < 1:
+        print("daily stopped: --days must be at least 1")
+        return 1
+    first = day_number(start)
+    if first < 1:
+        print(f"daily stopped: {start.isoformat()} is before day 1 ({day_date(1)})")
+        return 1
+    if start < today and not args.dry_run:
+        print(f"daily stopped: {start.isoformat()} is before today ({today.isoformat()} UTC); "
+              "past days are never published")
+        return 1
+    version = int(manifest["version"])
+    orders = daily_orders()
+    docs = [daily_doc(n, orders, version) for n in range(first, first + args.days)]
+    out = os.path.abspath(args.out or DAILY_OUT)
+    folder = os.path.join(out, DAILY_COLLECTION)
+    os.makedirs(folder, exist_ok=True)
+    for doc in docs:
+        with open(os.path.join(folder, f"{doc['number']}.json"), "w", encoding="utf-8") as f:
+            json.dump(doc, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    print(f"content version {version}, pool en {len(orders['en'])} / uk {len(orders['uk'])}; "
+          f"days {first}-{first + args.days - 1} ({docs[0]['date']} to {docs[-1]['date']}); "
+          f"wrote {os.path.relpath(folder, ROOT)}/")
+    for doc in docs:
+        print(f"  {doc['number']:>4} {doc['date']} seed {doc['seed']:>10}  en {doc['words']['en']}  uk {doc['words']['uk']}")
+    if args.dry_run:
+        print("dry run: nothing uploaded")
+        return 0
+    try:
+        credentials_path = resolve_credentials(args.credentials)
+        writer = (uploader_factory or FirebaseDailyWriter)(credentials_path)
+        result = upload_daily(writer, docs, args.force)
+    except PublishError as e:
+        print("daily stopped:", e)
+        return 1
+    print(f"daily: {len(result['written'])} written, {len(result['skipped'])} already published")
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["check", "build", "verify", "stats", "publish"])
+    parser.add_argument("command", choices=["check", "build", "verify", "stats", "publish", "daily"])
     parser.add_argument("--baseline", default="HEAD",
                         help="git ref whose Content/*.csv (or Words.db) the ids are checked against; '' to skip")
     pub = parser.add_argument_group("publish")
-    pub.add_argument("--dry-run", action="store_true", help="write the packs and manifest locally, upload nothing")
-    pub.add_argument("--out", help="output folder for the packs (default build/publish/)")
+    pub.add_argument("--dry-run", action="store_true", help="write the packs/days locally, upload nothing")
+    pub.add_argument("--out", help="output folder (default build/publish/, for daily build/daily/)")
     pub.add_argument("--min-app-build", type=int, default=DEFAULT_MIN_APP_BUILD,
                      help=f"oldest CFBundleVersion that may apply the packs (default {DEFAULT_MIN_APP_BUILD})")
     pub.add_argument("--credentials", help="service-account key JSON (else $GOOGLE_APPLICATION_CREDENTIALS)")
     pub.add_argument("--bucket", help="Storage bucket (else $WORDFINDER_STORAGE_BUCKET, else <project_id>.firebasestorage.app)")
     pub.add_argument("--force", action="store_true",
-                     help="re-upload even if this version is already published or a pack path holds other bytes")
+                     help="re-upload even if this version is already published or a pack path holds other bytes; "
+                          "daily: overwrite a published day whose words differ")
+    day = parser.add_argument_group("daily")
+    day.add_argument("--from", dest="date_from", help="first day, YYYY-MM-DD (default today UTC)")
+    day.add_argument("--days", type=int, default=DAILY_DEFAULT_DAYS,
+                     help=f"number of days (default {DAILY_DEFAULT_DAYS})")
     return parser
 
 
@@ -724,7 +956,8 @@ def main() -> int:
     if args.command == "check":
         errors, warnings = check(args.baseline or None)
         return 0 if report(errors, warnings) else 1
-    return {"build": build, "verify": verify, "stats": print_stats, "publish": publish}[args.command](args)
+    return {"build": build, "verify": verify, "stats": print_stats, "publish": publish,
+            "daily": daily}[args.command](args)
 
 
 if __name__ == "__main__":

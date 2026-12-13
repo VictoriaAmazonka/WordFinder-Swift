@@ -8,6 +8,9 @@ import SwiftUI
 /// while the engine has already loaded the next word; any touch on the grid ends the hold early.
 struct GameView: View {
     let mode: GameMode
+    /// The Daily Challenge to play (Phase 7): five fixed words, a clock that counts up, and the result goes
+    /// to the Daily tab instead of Game over.
+    var daily: DailyPuzzle? = nil
 
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
@@ -75,11 +78,16 @@ struct GameView: View {
         .onChange(of: engine?.result) { _, result in
             guard let result else { return }
             app.analytics.track(.gameFinished(mode: result.mode, score: result.score, isRecord: result.isRecord))
+            if let daily {
+                app.daily.record(result, puzzle: daily, leaderboard: app.leaderboard)
+                router.finishDaily()
+                return
+            }
             app.leaderboard.submitIfEligible(result, language: app.settings.language)
             router.showGameOver(result)
         }
         .onChange(of: engine?.secondsLeft) { _, seconds in
-            guard let seconds, let engine, !engine.mode.isFreeplay, !engine.isOver,
+            guard let seconds, let engine, engine.mode.isTimed, !engine.isOver,
                   seconds > 0, seconds <= Motion.timerTickSeconds else { return }
             app.feedback.tick()
         }
@@ -91,6 +99,8 @@ struct GameView: View {
         }
         .wfSheet(isPresented: $isAskingToExit, onDismiss: finishExitPrompt) {
             ExitGameSheet(
+                title: daily == nil ? L10n.exitGame : L10n.dailyExitTitle,
+                message: daily == nil ? L10n.gameExitMessage : L10n.dailyExitMessage,
                 onKeepPlaying: {
                     app.feedback.tap()
                     isAskingToExit = false
@@ -120,7 +130,13 @@ struct GameView: View {
         VStack(spacing: 0) {
             header(engine)
 
-            if !engine.mode.isFreeplay, let total = engine.mode.seconds, total > 0 {
+            if engine.daily != nil {
+                SegmentedProgress(total: DailyPicker.wordsPerDay, completed: engine.dailyWordIndex, segmentWidth: 44)
+                    .padding(.top, 12)
+                    .accessibilityElement()
+                    .accessibilityLabel(L10n.dailyWordOf(min(engine.dailyWordIndex + 1, DailyPicker.wordsPerDay),
+                                                         DailyPicker.wordsPerDay))
+            } else if !engine.mode.isFreeplay, let total = engine.mode.seconds, total > 0 {
                 ProgressTrack(value: Double(engine.secondsLeft) / Double(total),
                               track: Ink.surfaceRaised, height: 6, animation: Motion.timerBar)
                     .padding(.top, 12)
@@ -173,14 +189,33 @@ struct GameView: View {
     }
 
     private func header(_ engine: GameEngine) -> some View {
-        let isWarning = !engine.mode.isFreeplay && engine.secondsLeft <= Motion.timerWarningSeconds
+        let isWarning = engine.mode.isTimed && engine.secondsLeft <= Motion.timerWarningSeconds
         return HStack(spacing: 0) {
             IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.gameLeave, iconWeight: .bold) {
                 askToExit()
             }
             Spacer(minLength: 8)
             HStack(spacing: 8) {
-                if engine.mode.isFreeplay {
+                if engine.daily != nil {
+                    HStack(spacing: 8) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Ink.ember)
+                            .accessibilityHidden(true)
+                        Text(DailySummary.clock(engine.dailyClockSeconds))
+                            .textStyle(.timer)
+                            .monospacedDigit()
+                            .foregroundStyle(Ink.text)
+                            .contentTransition(.numericText())
+                            .accessibilityLabel(L10n.dailyClock(DailySummary.clock(engine.dailyClockSeconds)))
+                    }
+                    if isShowingPenalty {
+                        Chip(L10n.dailyPenalty(engine.hintPenaltySeconds), style: .penalty)
+                            .wfTransition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .top).combined(with: .opacity)))
+                    }
+                } else if engine.mode.isFreeplay {
                     Image(systemName: "infinity")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Ink.ember)
@@ -585,7 +620,8 @@ struct GameView: View {
             data: repository,
             hints: HintPolicy(isPro: { store.isPro }),
             isPro: { store.isPro },
-            setup: setup)
+            setup: setup,
+            daily: daily)
         engine.onEvent = { [weak engine] event in
             guard let engine else { return }
             handle(event, engine)
@@ -593,8 +629,10 @@ struct GameView: View {
         boardMotion = .drop
         self.engine = engine
         app.analytics.track(.gameStarted(mode: mode))
-        app.analytics.track(.gameSetup(setup))
-        app.settings.lastMode = mode
+        if daily == nil {
+            app.analytics.track(.gameSetup(setup))
+            app.settings.lastMode = mode
+        }
         engine.start(mode: mode)
 
         if app.settings.isFirstGame {
@@ -652,16 +690,18 @@ struct GameView: View {
 
 /// "Exit game?" confirmation as a design-system bottom sheet.
 private struct ExitGameSheet: View {
+    let title: String
+    let message: String
     let onKeepPlaying: () -> Void
     let onEnd: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.exitGame)
+            Text(title)
                 .textStyle(.title)
                 .foregroundStyle(Ink.text)
                 .accessibilityAddTraits(.isHeader)
-            Text(L10n.gameExitMessage)
+            Text(message)
                 .textStyle(.callout)
                 .foregroundStyle(Ink.textMuted)
                 .fixedSize(horizontal: false, vertical: true)

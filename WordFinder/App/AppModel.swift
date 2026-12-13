@@ -15,6 +15,8 @@ final class AppModel {
     let remoteContent: RemoteContentService
     /// Global rating (Phase 6); a no-op without Firebase.
     let leaderboard: LeaderboardService
+    /// Daily Challenge and streaks (Phase 7).
+    let daily: DailyService
     let startupError: String?
 
     init(defaults: UserDefaults = .standard) {
@@ -62,6 +64,12 @@ final class AppModel {
             freeWordProgress: {
                 repository.map { ($0.countAnswered(includePro: false), $0.countWords(includePro: false)) }
             })
+        daily = DailyService(defaults: defaults, source: FirebaseDailySource.makeIfAvailable(),
+                             repository: { repository }, isPro: { store.isPro }, analytics: analytics,
+                             reminders: SystemReminderScheduler())
+        #if DEBUG
+        if let state = UserDefaults.standard.string(forKey: "wfDaily") { daily.applyDebugState(state) }
+        #endif
         analytics.track(.appLaunched(isPro: store.isPro))
 
         // Anonymous sign-in runs in the background; startup never waits for it.
@@ -73,8 +81,11 @@ final class AppModel {
 
     /// New words from Firebase: on launch and on every return to the foreground (the service keeps it to once every 7 days).
     func checkForNewWords() {
-        Task { [remoteContent, repository] in
-            if case .applied = await remoteContent.refresh() { repository?.clearCaches() }
+        Task { [remoteContent, repository, daily] in
+            if case .applied = await remoteContent.refresh() {
+                repository?.clearCaches()
+                daily.contentDidChange()
+            }
         }
     }
 
@@ -117,6 +128,8 @@ final class Router {
     var paywallSource: PaywallSource?
     /// Global rating sheet (Phase 6), over the whole app like the paywall (`nil` = hidden).
     var leaderboard: LeaderboardRequest?
+    /// The Daily Challenge being played, full screen over the whole app (`nil` = none).
+    var dailyGame: DailyPuzzle?
 
     /// True while a full-screen route (Categories, Game, Game over) is on the Play stack.
     var isTabBarHidden: Bool { tab == .play && !path.isEmpty }
@@ -153,6 +166,17 @@ final class Router {
 
     func showLeaderboard(_ request: LeaderboardRequest) {
         leaderboard = request
+    }
+
+    /// Plays a daily puzzle full screen (from Home's hero, the Daily tab or the archive).
+    func playDaily(_ puzzle: DailyPuzzle) {
+        dailyGame = puzzle
+    }
+
+    /// A daily ended: back to the Daily tab, where the result (and today's ring burst) shows.
+    func finishDaily() {
+        dailyGame = nil
+        tab = .daily
     }
 }
 

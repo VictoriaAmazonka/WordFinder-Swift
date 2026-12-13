@@ -1,8 +1,13 @@
-// WordFinder Cloud Functions (Phase 6, needs the Blaze plan). Deploy: Docs/Firebase.md → "Global rating".
-//   submitScore       callable  auth + App Check; validates, keeps the best, rate-limits; returns rank and size per board
-//   deletePlayerData  callable  auth + App Check; removes players/{uid}, playerMeta/{uid} and all entries (Apple 5.1.1(v))
+// WordFinder Cloud Functions (Phase 6, daily boards Phase 7; needs the Blaze plan).
+// Deploy: Docs/Firebase.md → "Global rating" and "Daily Challenge".
+//   submitScore       callable  auth + App Check; validates, keeps the best, rate-limits; returns rank and size per board.
+//                               `mode: "daily"` (Phase 7): one result per player on daily-{n}, the first one stays
+//   deletePlayerData  callable  auth + App Check; removes players/{uid}, playerMeta/{uid} and all entries, daily boards
+//                               included (Apple 5.1.1(v))
 //   onPlayerWritten   Firestore trigger on players/{uid}: copies the filtered nickname into the player's entries
-//   refreshSeeds      scheduled daily: tops up seeded results (functions/seed-config.json)
+//   refreshSeeds      scheduled daily 00:10 UTC: tops up seeded results (functions/seed-config.json), including
+//                     today's and tomorrow's daily boards
+// The daily/{n} word docs are written by `wordgen daily` (Admin SDK), not by a function.
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { logger, setGlobalOptions } from "firebase-functions/v2";

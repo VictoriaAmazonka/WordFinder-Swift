@@ -38,6 +38,31 @@ enum FirebaseLeaderboardSource {
         return rows
     }
 
+    /// Ranks for a daily board, sorted by score (descending) then time (ascending): rows share a rank only
+    /// when both are equal.
+    nonisolated static func dailyRows(_ sorted: [(id: String, nickname: String, score: Int, timeMs: Int)]) -> [LeaderboardRow] {
+        var rows: [LeaderboardRow] = []
+        for (index, entry) in sorted.enumerated() {
+            let rank = if let previous = rows.last, previous.score == entry.score, previous.timeMs == entry.timeMs {
+                previous.rank
+            } else {
+                index + 1
+            }
+            rows.append(LeaderboardRow(id: entry.id, nickname: entry.nickname, score: entry.score, rank: rank,
+                                       timeMs: entry.timeMs))
+        }
+        return rows
+    }
+
+    /// The daily standing from `submitScore`'s answer (`standings[0]` with `period: "daily"`).
+    nonisolated static func dailyStanding(from result: Any) -> LeaderboardStanding? {
+        guard let list = (result as? [String: Any])?["standings"] as? [[String: Any]],
+              let item = list.first(where: { ($0["period"] as? String) == "daily" }) ?? list.first,
+              let score = (item["score"] as? NSNumber)?.intValue, let rank = (item["rank"] as? NSNumber)?.intValue,
+              let total = (item["total"] as? NSNumber)?.intValue else { return nil }
+        return LeaderboardStanding(score: score, rank: rank, total: total, timeMs: (item["timeMs"] as? NSNumber)?.intValue)
+    }
+
     /// Parses a callable response: `{"result": …}` or `{"error": {"status", "message"}}`.
     nonisolated static func callableResult(_ data: Data, statusCode: Int) throws -> Any {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -102,6 +127,44 @@ private nonisolated struct LiveSource: LeaderboardSource {
             me = LeaderboardStanding(score: score, rank: above.count.intValue + 1, total: size)
         }
         return LeaderboardPage(rows: rows, total: size, me: me)
+    }
+
+    func fetchDailyPage(number: Int, limit: Int) async throws -> LeaderboardPage {
+        let uid = try uid()
+        let boardRef = db.collection("leaderboards").document(LeaderboardBoard.dailyId(number))
+        let board = try await boardRef.getDocument(source: .server)
+        var entries: Query = boardRef.collection("entries")
+        if board.data()?["seedsHidden"] as? Bool == true {
+            entries = entries.whereField("isSeed", isEqualTo: false)
+        }
+        let top = try await entries.order(by: "score", descending: true).order(by: "timeMs")
+            .limit(to: limit).getDocuments(source: .server)
+        let rows = FirebaseLeaderboardSource.dailyRows(top.documents.map { doc in
+            (id: doc.documentID, nickname: doc.data()["nickname"] as? String ?? "",
+             score: (doc.data()["score"] as? NSNumber)?.intValue ?? 0,
+             timeMs: (doc.data()["timeMs"] as? NSNumber)?.intValue ?? 0)
+        })
+        let size = try await entries.count.getAggregation(source: .server).count.intValue
+        let mine = try await boardRef.collection("entries").document(uid).getDocument(source: .server)
+        var me: LeaderboardStanding?
+        if let score = (mine.data()?["score"] as? NSNumber)?.intValue,
+           let timeMs = (mine.data()?["timeMs"] as? NSNumber)?.intValue {
+            // Rank = 1 + more words + same words in less time (composite indexes in firestore.indexes.json).
+            let more = try await entries.whereField("score", isGreaterThan: score).count.getAggregation(source: .server)
+            let faster = try await entries.whereField("score", isEqualTo: score).whereField("timeMs", isLessThan: timeMs)
+                .count.getAggregation(source: .server)
+            me = LeaderboardStanding(score: score, rank: more.count.intValue + faster.count.intValue + 1, total: size,
+                                     timeMs: timeMs)
+        }
+        return LeaderboardPage(rows: rows, total: size, me: me)
+    }
+
+    func submitDaily(_ submission: DailySubmission) async throws -> LeaderboardStanding {
+        let result = try await call("submitScore", data: submission.payload)
+        guard let standing = FirebaseLeaderboardSource.dailyStanding(from: result) else {
+            throw LeaderboardError.failed("submitScore: no daily standing")
+        }
+        return standing
     }
 
     func fetchNickname() async throws -> String? {

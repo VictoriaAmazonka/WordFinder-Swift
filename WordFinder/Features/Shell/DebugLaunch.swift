@@ -6,6 +6,8 @@ import Foundation
 /// categories (Categories & difficulty), leaderboard (global rating with fake boards; the nickname picker opens on the first
 /// visit unless `-Leaderboard.Nickname <name>` is passed; `-wfLeaderboardMode timed2|timed5|timed10`).
 /// `-wfFakeLeaderboard YES` uses the fake boards on other screens too (e.g. the Game over rank row, Me).
+/// Daily (Phase 7): `-wfScreen daily` (fake daily board) with `-wfDaily fresh|done|streak` for a fake history
+/// (also on `home`); `-wfScreen dailyGame` plays today's puzzle.
 enum DebugLaunch {
     enum Screen: String {
         case home, daily, words, me, game, gameOver, paywall, howToPlay
@@ -17,6 +19,8 @@ enum DebugLaunch {
         case categories
         /// Global rating sheet (fake data, Phase 6).
         case leaderboard
+        /// Today's Daily Challenge, being played (Phase 7).
+        case dailyGame
     }
 
     static var leaderboardMode: LeaderboardMode {

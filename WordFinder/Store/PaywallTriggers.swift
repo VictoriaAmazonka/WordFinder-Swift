@@ -125,10 +125,10 @@ final class PaywallTriggers {
         return markShown(.softSession)
     }
 
-    /// Locked-content sources (Categories & difficulty).
-    static let lockedSources: Set<PaywallSource> = [.lockedCategory, .lockedDifficulty, .lockedGrid]
+    /// Locked-content sources (Categories & difficulty, the Daily archive).
+    static let lockedSources: Set<PaywallSource> = [.lockedCategory, .lockedDifficulty, .lockedGrid, .dailyArchive]
 
-    /// The source to open when the player taps a locked category, difficulty or grid size,
+    /// The source to open when the player taps a locked category, difficulty, grid size or archive day,
     /// or `nil` for Premium players (nothing is locked for them).
     func lockedContent(_ source: PaywallSource) -> PaywallSource? {
         guard !isPro() else { return nil }

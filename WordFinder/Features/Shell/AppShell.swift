@@ -40,12 +40,17 @@ struct AppShell: View {
         .sheet(item: $router.leaderboard) { request in
             LeaderboardView(request: request)
         }
+        .fullScreenCover(item: $router.dailyGame) { puzzle in
+            GameView(mode: .daily(number: puzzle.number), daily: puzzle)
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
                 app.paywallTriggers.sceneDidBecomeActive()
                 showSoftPaywallIfDue()
                 app.checkForNewWords()
+                app.daily.refreshDay()
+                Task { await app.daily.updateReminders() }
             case .background:
                 app.paywallTriggers.sceneDidEnterBackground()
             default:
@@ -79,7 +84,7 @@ struct AppShell: View {
         #endif
         Task {
             try? await Task.sleep(for: .seconds(0.8))
-            guard scenePhase == .active, router.tab == .play, router.path.isEmpty,
+            guard scenePhase == .active, router.tab == .play, router.path.isEmpty, router.dailyGame == nil,
                   router.paywallSource == nil, !app.settings.isFirstGame,
                   let source = app.paywallTriggers.softSessionSourceIfDue() else { return }
             router.showPaywall(source: source)
@@ -128,6 +133,12 @@ struct AppShell: View {
         case .home, .classic: router.tab = .play
         case .categories: router.showCategories()
         case .daily: router.tab = .daily
+        case .dailyGame:
+            Task {
+                if let puzzle = await app.daily.puzzle(app.daily.today, language: app.settings.language) {
+                    router.playDaily(puzzle)
+                }
+            }
         case .words: router.tab = .words
         case .me: router.tab = .me
         case .game, .outOfHints:

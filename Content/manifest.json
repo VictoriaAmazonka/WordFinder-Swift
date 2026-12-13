@@ -1,13 +1,13 @@
 {
-  "version": 2,
+  "version": 3,
   "files": {
     "categories.csv": "aab0e7fb6431a0c388b4fe4f7a4163c6cdf3d9100a5ddabd90d0b7863bfbc7e9",
-    "en.csv": "b7f0a2b99007cd8a05e172afdb1dbb366ae5b170ae2539ee590127f82149599a",
-    "uk.csv": "6a93bac691865d2cdbb735a8565d6b180a90d0d17efeefdf00e5c3f374c38ab9"
+    "en.csv": "6d0b262630d30e60070742b626de8fd9cada3fc6acdeda0012ae526aeb0fff52",
+    "uk.csv": "e0f05501aed88083dc9ee4f4a9db804c612b7d41c3bd0331a4e0ec8665bcfba4"
   },
   "database": {
     "path": "WordFinder/Resources/Words.db",
-    "sha256": "e675b87a5d36b65f725c1b9207808805b26c6ab163a852539bffb970b2e273bd"
+    "sha256": "30608eeaf34878c52c7965dcb43e4571d89351904f4a96119c07c1901b5bd519"
   },
   "categories": {
     "1": {

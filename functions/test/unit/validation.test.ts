@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkJump, checkPlausible, checkRate, isBetter, LIMITS, maxScore, parseSubmission, Submission } from "../../src/validation";
+import {
+  checkDailyPlausible, checkJump, checkPlausible, checkRate, DailySubmission, isBetter, isDailyPayload, LIMITS, maxScore,
+  parseDailySubmission, parseSubmission, Submission,
+} from "../../src/validation";
 
 const game = (over: Partial<Submission> = {}): Submission => ({ mode: "timed5", lang: "en", score: 12, timeMs: 300_000, ...over });
 
@@ -69,4 +72,40 @@ test("only the best result is kept", () => {
   assert.ok(!isBetter({ score: 4, timeMs: 1_000 }, { score: 5, timeMs: 300_000 }));
   assert.ok(isBetter({ score: 5, timeMs: 299_000 }, { score: 5, timeMs: 300_000 }), "tie: faster wins");
   assert.ok(!isBetter({ score: 5, timeMs: 300_000 }, { score: 5, timeMs: 300_000 }));
+});
+
+const NOW = new Date("2026-12-13T10:00:00Z"); // UTC day 13
+const daily = (over: Partial<DailySubmission> = {}): DailySubmission =>
+  ({ mode: "daily", number: 13, lang: "uk", score: 5, timeMs: 140_000, ...over });
+
+test("daily payloads parse; bad ones are refused", () => {
+  assert.ok(isDailyPayload(daily()));
+  assert.ok(!isDailyPayload(game()));
+  assert.deepEqual(parseDailySubmission(daily()), daily());
+  for (const bad of [{ ...daily(), number: 0 }, { ...daily(), number: "13" }, { ...daily(), number: 1.5 },
+    { ...daily(), lang: "de" }, { ...daily(), score: -1 }, { ...daily(), score: 2.5 }, { ...daily(), timeMs: -1 }, game()]) {
+    assert.ok("code" in (parseDailySubmission(bad) as object), JSON.stringify(bad));
+  }
+  assert.ok("code" in (parseSubmission(daily()) as object), "the mode parser never takes a daily payload");
+});
+
+test("a daily result is for a day near today (UTC −2 … +1)", () => {
+  for (const n of [11, 12, 13, 14]) assert.equal(checkDailyPlausible(daily({ number: n }), NOW), null, `day ${n}`);
+  for (const n of [1, 10, 15, 400]) assert.equal(checkDailyPlausible(daily({ number: n }), NOW)?.reason, "wrong-day", `day ${n}`);
+});
+
+test("a daily result has 1–5 words, ≥ 3 s per word and at most an hour", () => {
+  assert.equal(checkDailyPlausible(daily({ score: 0 }), NOW)?.reason, "zero-score");
+  assert.equal(checkDailyPlausible(daily({ score: 6 }), NOW)?.reason, "too-many-words");
+  assert.equal(checkDailyPlausible(daily({ score: 5, timeMs: 14_999 }), NOW)?.reason, "too-fast");
+  assert.equal(checkDailyPlausible(daily({ score: 5, timeMs: 15_000 }), NOW), null);
+  assert.equal(checkDailyPlausible(daily({ score: 1, timeMs: 3_000 }), NOW), null);
+  assert.equal(checkDailyPlausible(daily({ timeMs: 3_600_000 }), NOW), null);
+  assert.equal(checkDailyPlausible(daily({ timeMs: 3_600_001 }), NOW)?.reason, "too-long");
+});
+
+test("daily results share the rate limit with timed games", () => {
+  const first = checkRate(game({ mode: "timed2", score: 5, timeMs: 120_000 }), {}, 0);
+  assert.equal(checkRate(daily({ timeMs: 140_000 }), first.next, 100_000).rejection?.reason, "too-soon");
+  assert.equal(checkRate(daily({ timeMs: 100_000 }), first.next, 100_000).rejection, null);
 });

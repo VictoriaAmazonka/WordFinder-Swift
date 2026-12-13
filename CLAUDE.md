@@ -26,6 +26,9 @@ More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWo
 Rating (fake boards, no Firebase needed): `-wfScreen leaderboard` (`-wfLeaderboardMode timed2|timed5|timed10`; the nickname
 picker opens unless `-Leaderboard.Nickname <name>`; `-Leaderboard.NicknamePrompted NO` shows it again), `-wfFakeLeaderboard YES`
 for the fake boards on other screens (Game over rank row with `-wfScreen gameOver -IsPro '<true/>'`, Me → Rating).
+Daily: `-wfScreen daily` (fake daily board) or `-wfScreen dailyGame` (plays today's puzzle); `-wfDaily fresh|done|streak` fakes
+a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the ring burst; streak: done + a freeze, add
+`-IsPro '<true/>'`), also on `-wfScreen home`. Screenshots in Ukrainian: `-AppleLanguages '(uk)' -AppleLocale uk_UA -Language 1`.
 
 ## Layout
 
@@ -33,20 +36,22 @@ for the fake boards on other screens (Game over rank row with `-wfScreen gameOve
 |---|---|
 | `WordFinder/Core/Grid` | `WordFitter`, `LetterGrid`, seedable RNG (`WordFitter.swift`) |
 | `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
+| `WordFinder/Core/Daily` | `DailyPuzzle.swift`: `DailyCalendar` (day numbers), `DailyPicker` (shared pick + seed), `DailyDocument`, `DailyPuzzle` (seeded boards), `DailyResult`, `DailyStreak` |
 | `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult`, `CategorySummary`; `GameSetup.swift` (`GridSize`, `GameSetup`, `SetupLocks`, `WordFilter`) |
 | `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 4), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics`, `RemoteContentService` (new words from Firebase) |
+| `WordFinder/Services/Daily` | `DailyService` (today's puzzle, results, streak and freeze, reminders), `DailyReminders` (plan + `UNUserNotificationCenter`) |
 | `WordFinder/Services/Leaderboard` | `LeaderboardService` (submit, boards, nickname, delete), `LeaderboardSource` protocol and models, `NicknamePolicy` (format + EN/UK profanity), `DebugLeaderboardSource` (DEBUG fake boards) |
-| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay, Leaderboard (board sheet, nickname picker, Game over rank row) |
-| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`, `Motion+Leaderboard.swift`), `Components/`, `DesignSystemGallery.swift` |
-| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs), `FirebaseLeaderboardSource` (boards, nickname, callables over HTTPS) |
+| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily (screen, share card, archive and daily board sheets), Words, HowToPlay, Leaderboard (board sheet, nickname picker, Game over rank row) |
+| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`, `Motion+Leaderboard.swift`, `Motion+Daily.swift`), `Components/`, `DesignSystemGallery.swift` |
+| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs), `FirebaseLeaderboardSource` (boards, nickname, callables over HTTPS), `FirebaseDailySource` (`daily/{n}`) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk), `Profanity.json` + `Handles.json` (copies of `functions/data/`) |
-| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard tests |
+| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard, Daily tests |
 | `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
-| `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
+| `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish`, `daily` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
 | `firebase/`, `firebase.json` | Firestore and Storage security rules, Firestore indexes, emulator rules tests (`firebase/tests`) |
-| `functions/` | Cloud Functions (TypeScript, firebase-functions 6.x, `europe-west1`): `submitScore`, `deletePlayerData`, `onPlayerWritten`, `refreshSeeds`; `seed-config.json`, `data/` (profanity, handles); unit + emulator tests (`npm test`) |
+| `functions/` | Cloud Functions (TypeScript, firebase-functions 6.x, `europe-west1`): `submitScore` (timed and daily), `deletePlayerData`, `onPlayerWritten`, `refreshSeeds`; `seed-config.json`, `data/` (profanity, handles); unit + emulator tests (`npm test`) |
 | `Tools/seed-leaderboard` | `seed_leaderboard.py` (seeded results, `--dry-run`; Admin SDK in a venv for a real run), `test_seed_leaderboard.py` |
 | `Design/AppIcon` | App icon generator (`swift Design/AppIcon/make_icon.swift`), SVG sources, candidates; chosen icon B (light/dark/tinted) |
 
@@ -82,6 +87,12 @@ for the fake boards on other screens (Game over rank row with `-wfScreen gameOve
   with ids `seed_NNN` and never reach Analytics or anti-cheat. `UserDefaults` keys `Leaderboard.Nickname` and
   `Leaderboard.NicknamePrompted` are stored: never rename them. `functions/data/profanity.json` and `handles.json` are the
   source; copy them to `WordFinder/Resources/` (a functions test checks). Deploy needs the Blaze plan (`Docs/Firebase.md`).
+- **Daily Challenge** (Phase 7): day `n` = 1 on 2026-12-01 (local day in the app, UTC on the server). The pick (`DailyPicker`:
+  SplitMix64 shuffle of the `is_daily` pool, five per day, seed from `n`) is implemented in both `DailyPuzzle.swift` and
+  `wordgen.py` (`daily`): change both (the vectors test in `DailyTests` checks them). `daily/{n}` docs are published ahead,
+  never rewritten without `--force`; publish before changing the pool (a pool change reshuffles unpublished days).
+  `UserDefaults` keys `Daily.Results`, `Daily.Frozen`, `Daily.Published`, `Daily.Reminder`, `Daily.PermissionAsked`
+  (`DailyService.Keys`) are stored: never rename them. Board `daily-{n}` is shared by both languages.
 - **Game setup** (Phase 5) is stored under `GameSetup.Category` (absent = all words), `GameSetup.Difficulty`,
   `GameSetup.Grid` and `GameSetup.LastMode` (`AppSettings.SetupKey`): never rename them.
 
@@ -126,7 +137,7 @@ of movement/scale; confetti off).
 | Timer | bar shrinks smoothly; last 10 s turns ember and pulses each second | tick haptic in last 5 s |
 | Skip | grid slides out left, new grid slides in from the right | 0.3 s |
 | Game over / new best | score counts up from 0, "New best" badge stamps in, confetti burst | heavy haptic |
-| Streak / Daily | flame flickers on Home; finished day dot fills with a ring burst | |
+| Streak / Daily | flame flickers on Home; finished day dot fills with a ring burst; share card blocks pop in | success haptic on the burst |
 | Paywall | gold tiles "BUY ONCE" assemble on appear; buy button has a slow shimmer | no motion loop when Reduce Motion is on |
 | Screen changes | `matchedGeometryEffect` from a Home mode card into the Game header; sheets use system springs | |
 
@@ -150,7 +161,7 @@ are sequential; Phase 3 (content) runs alongside Phase 2; Phases 6–9 can run i
 | 4 | Remote word updates via Firebase | 2.2 |
 | 5 | Categories, difficulty, grid sizes | 2.2 |
 | 6 | Global rating with seeded starting results | 2.3 |
-| 7 | Daily Challenge and streaks | 2.3 |
+| 7 | Daily Challenge and streaks (done in code) | 2.3 |
 | 8 | Rewarded and interstitial ads | 2.4 |
 | 9 | Learning mode, Me screen, iCloud sync | 2.5 |
 | 10 | Polish and growth | 2.6+ |
@@ -331,7 +342,28 @@ Original plan:
 - **Done when:** a fresh install sees a full board with itself ranked among seeds; rules tests
   (Firebase emulator) prove clients can't write entries.
 
-### Phase 7: Daily Challenge and streaks (≈1.5 weeks) → release 2.3
+### Phase 7: Daily Challenge and streaks (≈1.5 weeks) → release 2.3 — done in code (needs deploy and publishing: `Docs/Firebase.md` → "Daily Challenge")
+Result: `is_daily` pool (live Premium easy/medium words of 4–8 letters: 1,324 EN / 1,338 UK; content version 3);
+`wordgen daily` publishes `daily/{n}` (`{number, date, seed, grid, words: {en, uk}, contentVersion}`) days ahead; the app
+reads it (signed in, 4 s timeout, cached) or falls back to the same pick from the bundled pool. Daily game: five fixed words
+on seeded 5×5 boards (`GameEngine(daily:)`, `GameMode.daily(number:)`), clock counts up, a hint adds 5 s, never written to
+the score tables, words not marked played. Daily tab per mockup (share card via `ImageRenderer` + `ShareLink`, no
+spoilers; "This week" dots with the ring burst; archive: yesterday free, earlier days Premium via
+`PaywallTriggers.lockedContent(.dailyArchive)`), today's rating row and the `daily-{n}` board sheet; Home hero plays today
+and shows the streak chip (flame flicker). Streak = consecutive on-time days; Premium freezes one missed day a week
+(applied automatically on the next open). Local reminders ("Daily is ready" 9:00, "Keep your N-day streak" 20:00), asked
+after the 2nd daily, Me → Daily reminder switch. Server: `submitScore` accepts `mode: "daily"`; seeds for today's and
+tomorrow's boards; rules allow signed-in reads of `daily/**`. Open: deploy rules, indexes and functions, publish days
+(and `wordgen publish` v3 so installed packs get `IsDaily`), TestFlight check on two devices.
+Conventions from Phase 7:
+- Only on-time results (the puzzle of the day, or yesterday's finished ≤ 10 min after midnight) count for the streak
+  and go to `daily-{n}`; the first on-time result stays. Archive plays are stored but never rated.
+- Daily board order: words solved desc, then `timeMs` asc; rank = 1 + more words + same words in less time; plausible
+  1–5 words, ≥ 3 s per word, ≤ 1 h, `n` within UTC today −2…+1. One result per player per board.
+- Plural counts in strings use `L10n.pluralForm` with `.One/.Few/.Many` keys (no stringsdict). Strings in `App/L10n+Daily.swift`.
+- Analytics: `daily_started(number, source, archive)`, `daily_finished(number, solved, seconds, on_time)`, `daily_shared`,
+  `streak_freeze_used`, `reminder_permission(granted)`, `score_submitted(mode = daily)`; paywall source `daily_archive`.
+Original plan:
 - 5 words a day, same for everyone: `daily/{n}` in Firestore (word IDs + RNG seed), published
   ahead by `Tools/wordgen daily` from a separate pool (`IsDaily`); grids built with the seeded RNG
   so everyone gets the same grid. Fallback: deterministic pick from the bundled pool by date.

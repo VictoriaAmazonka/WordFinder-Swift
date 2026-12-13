@@ -286,10 +286,23 @@ struct LeaderboardRowView: View {
                 Chip(L10n.leaderboardYou, style: .streak)
             }
             Spacer(minLength: 8)
-            Text(row.score.formatted())
-                .textStyle(TypeStyle(family: .unbounded, size: 16, weight: .bold, relativeTo: .body))
-                .foregroundStyle(Ink.text)
-                .monospacedDigit()
+            if let timeMs = row.timeMs {
+                // Daily boards: the time, with the words solved when not all five.
+                if row.score < DailyPicker.wordsPerDay {
+                    Text(verbatim: "\(row.score)/5")
+                        .textStyle(.captionStrong)
+                        .foregroundStyle(Ink.textMuted)
+                }
+                Text(DailySummary.clock(timeMs / 1000))
+                    .textStyle(TypeStyle(family: .unbounded, size: 16, weight: .bold, relativeTo: .body))
+                    .foregroundStyle(Ink.text)
+                    .monospacedDigit()
+            } else {
+                Text(row.score.formatted())
+                    .textStyle(TypeStyle(family: .unbounded, size: 16, weight: .bold, relativeTo: .body))
+                    .foregroundStyle(Ink.text)
+                    .monospacedDigit()
+            }
         }
         .padding(.horizontal, 16)
         .frame(minHeight: 52)
@@ -302,7 +315,9 @@ struct LeaderboardRowView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.leaderboardRowLabel(row.nickname, rank: row.rank, score: row.score))
+        .accessibilityLabel(row.timeMs.map {
+            L10n.dailyBoardRowLabel(row.nickname, rank: row.rank, solved: row.score, time: DailySummary.clock($0 / 1000))
+        } ?? L10n.leaderboardRowLabel(row.nickname, rank: row.rank, score: row.score))
     }
 }
 
