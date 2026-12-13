@@ -199,7 +199,10 @@ struct RemoteContentTests {
     @Test func withoutFirebaseItIsANoOp() async throws {
         let db = try openDatabase()
         #expect(await service(nil, db: db).refresh() == .notConfigured)
-        #expect(FirebaseContentSource.makeIfAvailable() == nil)
+        // A developer Mac may have the (gitignored) GoogleService-Info.plist; then Firebase is on by design.
+        if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") == nil {
+            #expect(FirebaseContentSource.makeIfAvailable() == nil)
+        }
     }
 
     @Test func refusesToReuseAnId() async throws {

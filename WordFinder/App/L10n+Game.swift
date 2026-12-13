@@ -3,11 +3,11 @@ import Foundation
 /// Strings for the Game and Game over screens (keys prefixed `Game.`).
 extension L10n {
     /// English default keeps the UI readable until the key is merged into the catalog.
-    private static func game(_ key: StaticString, _ english: String.LocalizationValue) -> String {
-        String(localized: key, defaultValue: english)
+    private static func game(_ key: StaticString, _ english: String) -> String {
+        String(localized: key, defaultValue: String.LocalizationValue(english))
     }
-    private static func game(_ key: StaticString, _ english: String.LocalizationValue, _ args: CVarArg...) -> String {
-        String(format: String(localized: key, defaultValue: english), locale: .current, arguments: args)
+    private static func game(_ key: StaticString, _ english: String, _ args: CVarArg...) -> String {
+        String(format: String(localized: key, defaultValue: String.LocalizationValue(english)), locale: .current, arguments: args)
     }
 
     // MARK: Game

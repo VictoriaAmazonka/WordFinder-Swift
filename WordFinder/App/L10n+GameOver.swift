@@ -3,11 +3,11 @@ import Foundation
 /// Strings for Game over and the Out-of-hints sheet (keys prefixed `GameOver.` / `OutOfHints.`).
 /// English defaults keep the UI readable until the keys are merged into `Localizable.xcstrings`.
 extension L10n {
-    private static func gameOverString(_ key: StaticString, _ english: String.LocalizationValue) -> String {
-        String(localized: key, defaultValue: english)
+    private static func gameOverString(_ key: StaticString, _ english: String) -> String {
+        String(localized: key, defaultValue: String.LocalizationValue(english))
     }
-    private static func gameOverString(_ key: StaticString, _ english: String.LocalizationValue, _ args: CVarArg...) -> String {
-        String(format: String(localized: key, defaultValue: english), locale: .current, arguments: args)
+    private static func gameOverString(_ key: StaticString, _ english: String, _ args: CVarArg...) -> String {
+        String(format: String(localized: key, defaultValue: String.LocalizationValue(english)), locale: .current, arguments: args)
     }
 
     // MARK: Game over

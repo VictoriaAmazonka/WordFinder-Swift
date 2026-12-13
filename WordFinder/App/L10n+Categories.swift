@@ -2,12 +2,12 @@ import Foundation
 
 /// Strings for Categories & difficulty (Phase 5), keys `Categories.*`.
 extension L10n {
-    private static func categories(_ key: StaticString, _ english: String.LocalizationValue) -> String {
-        String(localized: key, defaultValue: english)
+    private static func categories(_ key: StaticString, _ english: String) -> String {
+        String(localized: key, defaultValue: String.LocalizationValue(english))
     }
 
-    private static func categories(_ key: StaticString, _ english: String.LocalizationValue, _ args: CVarArg...) -> String {
-        String(format: String(localized: key, defaultValue: english), locale: .current, arguments: args)
+    private static func categories(_ key: StaticString, _ english: String, _ args: CVarArg...) -> String {
+        String(format: String(localized: key, defaultValue: String.LocalizationValue(english)), locale: .current, arguments: args)
     }
 
     static var categoriesTitle: String { categories("Categories.Title", "Set up a game") }

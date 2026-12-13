@@ -3,12 +3,12 @@ import Foundation
 /// Strings for the app shell: tab bar, Home, Daily/Words placeholders and Me (keys `Shell.*`).
 /// English defaults keep the UI readable until the keys are merged into `Localizable.xcstrings`.
 extension L10n {
-    private static func shell(_ key: StaticString, _ english: String.LocalizationValue) -> String {
-        String(localized: key, defaultValue: english)
+    private static func shell(_ key: StaticString, _ english: String) -> String {
+        String(localized: key, defaultValue: String.LocalizationValue(english))
     }
 
-    private static func shell(_ key: StaticString, _ english: String.LocalizationValue, _ args: CVarArg...) -> String {
-        String(format: String(localized: key, defaultValue: english), locale: .current, arguments: args)
+    private static func shell(_ key: StaticString, _ english: String, _ args: CVarArg...) -> String {
+        String(format: String(localized: key, defaultValue: String.LocalizationValue(english)), locale: .current, arguments: args)
     }
 
     static var shellTabPlay: String { shell("Shell.Tab.Play", "Play") }

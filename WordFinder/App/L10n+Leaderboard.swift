@@ -3,12 +3,12 @@ import Foundation
 /// Strings for the global rating (Phase 6): the board sheet, nickname picker and the entry points on
 /// Home, Game over and Me. Keys `Leaderboard.*`.
 extension L10n {
-    private static func leaderboard(_ key: StaticString, _ english: String.LocalizationValue) -> String {
-        String(localized: key, defaultValue: english)
+    private static func leaderboard(_ key: StaticString, _ english: String) -> String {
+        String(localized: key, defaultValue: String.LocalizationValue(english))
     }
 
-    private static func leaderboard(_ key: StaticString, _ english: String.LocalizationValue, _ args: CVarArg...) -> String {
-        String(format: String(localized: key, defaultValue: english), locale: .current, arguments: args)
+    private static func leaderboard(_ key: StaticString, _ english: String, _ args: CVarArg...) -> String {
+        String(format: String(localized: key, defaultValue: String.LocalizationValue(english)), locale: .current, arguments: args)
     }
 
     // MARK: Board
