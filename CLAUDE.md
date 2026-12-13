@@ -5,7 +5,7 @@ letter grid. English and Ukrainian. Version 2.0 is a native SwiftUI rewrite of t
 (MAUI source is in git history before commit `dc61767`).
 
 - iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6. Third-party packages: Firebase (SPM, `firebase-ios-sdk` 13.x) and, since
-  Phase 8, Google Mobile Ads 13.x + Google UMP 3.x (AdMob; setup in `Docs/AdMob.md`; real App ID in Release only, test ad units only in git).
+  Phase 8, Google Mobile Ads 13.x + Google UMP 3.x (AdMob; setup in `Docs/AdMob.md`; real IDs only in the Release build settings).
   Firebase stays off unless `GoogleService-Info.plist` is in `WordFinder/Resources/` (gitignored); setup in `Docs/Firebase.md`.
 - Bundle ID `com.seniuk.wordfinder`, product ID `com.seniuk.wordfinder.premium` (one non-consumable).
 - Work happens on branch `swift-rewrite`; `main` is the PR target.
@@ -100,9 +100,8 @@ tracking explainer). Without `-wfFakeAds` the simulator runs the real SDK with G
   `UserDefaults` keys `Daily.Results`, `Daily.Frozen`, `Daily.Published`, `Daily.Reminder`, `Daily.PermissionAsked`
   (`DailyService.Keys`) are stored: never rename them. Boards are `daily-{n}-{lang}`: one per day and word language (each language has its own five words).
 - **Ads** (Phase 8): Premium players never start the ad SDK or send an ad request (`AdsController` checks `isPro` on every
-  call and waits for StoreKit's first entitlement check). Real ad unit IDs never go in git (only Google's test units; release
-  builds pass `ADMOB_REWARDED_UNIT` / `ADMOB_INTERSTITIAL_UNIT`). The real App ID is in the Release build settings only (Debug uses
-  Google's test App ID). `UserDefaults` keys `Ads.Holdout`, `Ads.GamesFinished`, `Ads.GamesSinceInterstitial`,
+  call and waits for StoreKit's first entitlement check). Real AdMob IDs (App ID, rewarded and interstitial units) live only in the
+  Release build settings; Debug uses Google's test App ID and DEBUG code always requests the test units (never real ads in development). `UserDefaults` keys `Ads.Holdout`, `Ads.GamesFinished`, `Ads.GamesSinceInterstitial`,
   `Ads.LastInterstitialAt`, `Ads.RewardedHints`, `Ads.RewardedHintsDate`, `Ads.TrackingAsked` (`AdPolicy.Key`) are stored:
   never rename them. `AdPlacement` raw values (`out_of_hints`, `extra_time`, `between_games`) and the Remote Config names
   `ads_enabled`, `interstitial_every_n_games`, `rewarded_daily_cap` are analytics/console contracts: never rename them.
@@ -395,7 +394,7 @@ cap allows; the reward hint is used at once and caps the word at ★★. "+30 s"
 an earlier best (not beaten) pauses on `.timeUp` and shows `ExtraTimeSheet` (once per game); closing it ends the game.
 Interstitials when leaving Game over (close, swipe back, Play again). ATT: `TrackingExplainerSheet` (one Continue button, then
 the system prompt) when leaving Game over after the 2nd game. Info.plist: `Config/WordFinder-Info.plist` (merged with the
-generated one), `NSUserTrackingUsageDescription` en + uk (`InfoPlist.xcstrings`). Open: real ad unit IDs (the AdMob App ID is set for Release), UMP
+generated one), `NSUserTrackingUsageDescription` en + uk (`InfoPlist.xcstrings`). Open: UMP
 GDPR message, Firebase link, Remote Config parameters, App Privacy label, the TestFlight checks (`Docs/AdMob.md`).
 Conventions from Phase 8:
 - The game never imports the SDK: views call `app.ads` (`canOfferRewardedHint`, `canOfferExtraTime`, `showRewarded`,

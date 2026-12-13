@@ -1,17 +1,18 @@
 # AdMob setup (Phase 8: rewarded and interstitial ads)
 
 The app links Google Mobile Ads (`swift-package-manager-google-mobile-ads`, 13.x), Google UMP
-(`swift-package-manager-google-user-messaging-platform`, 3.x) and `FirebaseRemoteConfig`. The Release configuration
-carries the real AdMob **App ID** (`ca-app-pub-4999851819408381~4065129591`, public in every binary); Debug uses
-Google's test App ID. **Ad unit IDs** in git are only Google's test units; the real ones are injected at build time. Premium players never start the SDK and send no
-ad requests (`AdsController`, `GADDelayAppMeasurementInit` in `Config/WordFinder-Info.plist`).
+(`swift-package-manager-google-user-messaging-platform`, 3.x) and `FirebaseRemoteConfig`. The **Release** configuration
+carries the real AdMob IDs (App ID `ca-app-pub-4999851819408381~4065129591`, rewarded `…/2535594496`, interstitial
+`…/6366330626`; none are secret, every binary contains them). **Debug** uses Google's test App ID, and DEBUG code always
+requests Google's test ad units, so development builds never touch the real units. Premium players never start the SDK
+and send no ad requests (`AdsController`, `GADDelayAppMeasurementInit` in `Config/WordFinder-Info.plist`).
 
 ## What is in the repo
 
 | Where | What |
 |---|---|
 | `Config/WordFinder-Info.plist` | `GADApplicationIdentifier`, `WFAdUnitRewarded`, `WFAdUnitInterstitial` (from build settings), `GADDelayAppMeasurementInit`, Google's 50 `SKAdNetworkItems` (quick-start list, read 2026-12-13) |
-| Build settings (target WordFinder) | `ADMOB_APP_ID` (Debug: Google's test App ID; Release: the real one), `ADMOB_REWARDED_UNIT`, `ADMOB_INTERSTITIAL_UNIT` = Google's test units |
+| Build settings (target WordFinder) | `ADMOB_APP_ID`, `ADMOB_REWARDED_UNIT`, `ADMOB_INTERSTITIAL_UNIT`: Debug = Google's test IDs, Release = the real ones |
 | `INFOPLIST_KEY_NSUserTrackingUsageDescription` + `Resources/InfoPlist.xcstrings` | ATT prompt text, en + uk |
 | `Services/Ads/` | `AdService` protocol, `AdPolicy` (pacing), `AdsController` (`app.ads`), `AdMobAdService` / `UMPConsentProvider` / `SystemTrackingAuthorizer` |
 | `Services/Firebase/FirebaseAdConfigSource.swift` | Remote Config switches |
@@ -19,28 +20,18 @@ ad requests (`AdsController`, `GADDelayAppMeasurementInit` in `Config/WordFinder
 DEBUG builds always use the test ad units, whatever the build settings say. Simulators are test devices automatically.
 `-wfFakeAds YES` replaces the SDK with a fake ad that is always loaded (for screenshots, no network).
 
-## 1. Create the AdMob app (once)
+## 1. AdMob app and ad units (done)
 
-1. [admob.google.com](https://admob.google.com) with the **same Google account as Firebase** → Apps → Add app → iOS,
-   "Is the app listed on a supported app store?" → Yes once 2.4 is live (search *Word Finder*), else No and link it later.
-2. The **App ID** is `ca-app-pub-4999851819408381~4065129591` (done: already in the Release build settings).
-3. Ad units → Add ad unit:
-   - **Rewarded**: name `rewarded_ios`; reward 1 × `reward` (the app ignores the amount: it grants +1 hint or +30 s by placement).
-     Leave server-side verification off.
-   - **Interstitial**: name `interstitial_ios`; allow video and image.
-4. Copy both unit IDs (`ca-app-pub-…/…`). Never commit them.
+- App: Word Finder (iOS), App ID `ca-app-pub-4999851819408381~4065129591`.
+- Rewarded unit `ca-app-pub-4999851819408381/2535594496` (the app ignores the reward amount: it grants +1 hint or
+  +30 s by placement). Interstitial unit `ca-app-pub-4999851819408381/6366330626`.
+- When the app is live on the App Store (2.4), link the store listing in AdMob → App settings.
 
-## 2. Inject the real ad unit IDs in release builds
+## 2. Where the IDs live
 
-Pass them as build settings (not secret, but they stay out of git so test builds can't spend real impressions):
-
-```bash
-xcodebuild archive -project WordFinderApp.xcodeproj -scheme WordFinder ADMOB_REWARDED_UNIT='ca-app-pub-4999851819408381/RRRR' ADMOB_INTERSTITIAL_UNIT='ca-app-pub-4999851819408381/IIII'
-```
-
-Without them a release build falls back to Google's test units (no revenue). Xcode Cloud / CI: store the two values as
-environment variables and add them to the archive step the same way. Locally in Xcode, don't edit the target's build settings in a commit: use the command line, or a temporary change
-you don't commit. Check the archive: `plutil -p <App>.app/Info.plist | grep -E 'GAD|WFAd'`.
+Release build settings of the WordFinder target (`project.pbxproj`) feed `Config/WordFinder-Info.plist`. To use other
+units (e.g. a new placement), add a unit in AdMob and change the Release value only. Check an archive with
+`plutil -p <App>.app/Info.plist | grep -E 'GAD|WFAd'`.
 
 ## 3. Privacy & messaging (UMP)
 
