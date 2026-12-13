@@ -787,35 +787,30 @@ struct AdsGameTests {
 
     // MARK: HintPolicy
 
-    @Test func rewardedHintIsSpentWhenTheDailyCountIsZero() {
+    @Test func videoRefillsTodaysHints() {
         setDailyHints(0)
         let policy = HintPolicy(defaults: defaults, isPro: { false })
         policy.prepare(forWordLength: 5)
         #expect(policy.hintsLeft == 0)
-        #expect(policy.useHint() == .dailyLimit, "without a grant the daily limit stays")
-        #expect(policy.useHint() == .dailyLimit)
+        #expect(policy.useHint() == .dailyLimit, "without a video the daily limit stays")
 
-        policy.grantRewardedHint()
-        #expect(policy.hintsLeft == 1)
-        #expect(policy.useHint() == .rewarded)
-        #expect(policy.hintsLeftToday == 0)
-        #expect(defaults.integer(forKey: "HintsLeftPerDay") == 0, "the daily count is untouched")
-        #expect(policy.useHint() == .dailyLimit, "one grant, one hint")
+        policy.refillDaily()
+        #expect(policy.hintsLeftToday == HintPolicy.freeDailyLimit)
+        #expect(policy.hintsLeft == HintPolicy.freePerWord, "the per-word limit still applies")
+        #expect(policy.useHint() == .granted)
+        #expect(defaults.integer(forKey: "HintsLeftPerDay") == HintPolicy.freeDailyLimit - 1)
     }
 
-    @Test func dailyHintsAreSpentBeforeARewardedOne() {
-        setDailyHints(1)
-        let policy = HintPolicy(defaults: defaults, isPro: { false })
-        policy.prepare(forWordLength: 5)
-        policy.grantRewardedHint()
-        #expect(policy.useHint() == .granted)
-        #expect(policy.hintsLeftToday == 0)
-        #expect(policy.useHint() == .rewarded)
+    @Test func refillDoesNothingForPremium() {
+        setDailyHints(3)
+        let policy = HintPolicy(defaults: defaults, isPro: { true })
+        policy.refillDaily()
+        #expect(defaults.integer(forKey: "HintsLeftPerDay") == 3)
     }
 
     // MARK: Engine and stars
 
-    @Test func rewardedHintHighlightsATileAndCapsTheWordAtTwoStars() {
+    @Test func videoRefillGivesTheHintWithNormalStars() {
         setDailyHints(0)
         let (engine, recorder) = makeEngine()
         engine.start(mode: .freeplay)
@@ -824,30 +819,20 @@ struct AdsGameTests {
         #expect(recorder.events.last == .hintsExhausted(daily: true))
         #expect(engine.hintedTile == nil)
 
-        engine.useRewardedHint()
+        engine.refillHintsFromVideo()
         #expect(engine.hintedTile == path[0])
         #expect(recorder.events.last == .hintShown(tile: path[0], spent: true))
-        #expect(engine.rewardedHintsThisWord == 1)
         #expect(engine.hintsUsedThisWord == 1)
-        #expect(defaults.integer(forKey: "HintsLeftPerDay") == 0)
+        #expect(defaults.integer(forKey: "HintsLeftPerDay") == HintPolicy.freeDailyLimit - 1)
 
         engine.selectPath(path)
         let outcome = recorder.events.compactMap { event -> WordOutcome? in
             if case .correctWord(let outcome) = event { outcome } else { nil }
         }.first
-        #expect(outcome?.rewardedHints == 1)
-        #expect(outcome?.stars == 2)
-        #expect(engine.roundWords.first == RoundWord(word: "level", hintsUsed: 1, isSolved: true, rewardedHints: 1))
-        #expect(engine.roundWords.first?.stars == 2)
-        #expect(engine.rewardedHintsThisWord == 0, "reset for the next word")
+        #expect(outcome?.stars == 2, "one hint: ★★ as usual")
+        #expect(engine.roundWords.first == RoundWord(word: "level", hintsUsed: 1, isSolved: true))
     }
 
-    /// Known issue (app bug): a free player who used both hints of a word and then the last daily hint is sent
-    /// `.hintsExhausted(daily: true)` (Out-of-hints sheet with the "+1 hint" video), but after the reward
-    /// `useRewardedHint()` gives no hint: `HintPolicy.useHint()` returns `.wordLimit` because the per-word
-    /// allowance (2) is used up. The video counted toward the daily cap and the pending hint silently moves to a
-    /// later word. See HintPolicy.swift `useHint()` (dailyLimit is reported before wordLimit) and
-    /// GameEngine.swift `hint()` / `useRewardedHint()`.
     /// The word's own allowance is checked first: no video is offered for a word that can't take another hint.
     @Test func perWordLimitComesBeforeTheVideoOffer() {
         setDailyHints(2)
@@ -863,23 +848,14 @@ struct AdsGameTests {
         #expect(recorder.events.last == .hintsExhausted(daily: false), "word limit toast, not the Out-of-hints sheet")
     }
 
-    @Test func starsWithRewardedHints() {
-        #expect(RoundWord(word: "level", hintsUsed: 1, isSolved: true, rewardedHints: 1).stars == 2)
-        #expect(RoundWord(word: "level", hintsUsed: 2, isSolved: true, rewardedHints: 1).stars == 2)
-        #expect(RoundWord(word: "level", hintsUsed: 3, isSolved: true, rewardedHints: 1).stars == 1)
-        #expect(RoundWord(word: "level", hintsUsed: 1, isSolved: false, rewardedHints: 1).stars == 0)
-        #expect(RoundWord(word: "level", hintsUsed: 0, isSolved: true).stars == 3)
-        #expect(RoundWord(word: "level", hintsUsed: 1, isSolved: true).stars == 2)
-        #expect(RoundWord(word: "level", hintsUsed: 2, isSolved: true).stars == 1)
-    }
-
-    @Test func useRewardedHintDoesNothingWhenTheGameIsOver() {
+    @Test func refillDoesNothingWhenTheGameIsOver() {
         setDailyHints(0)
         let (engine, _) = makeEngine()
         engine.start(mode: .freeplay)
         engine.endGame()
-        engine.useRewardedHint()
+        engine.refillHintsFromVideo()
         #expect(engine.hintedTile == nil)
+        #expect(defaults.integer(forKey: "HintsLeftPerDay") == 0)
     }
 
     // MARK: +30 s

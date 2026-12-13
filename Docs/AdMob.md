@@ -23,8 +23,8 @@ DEBUG builds always use the test ad units, whatever the build settings say. Simu
 ## 1. AdMob app and ad units (done)
 
 - App: Word Finder (iOS), App ID `ca-app-pub-4999851819408381~4065129591`.
-- Rewarded unit `ca-app-pub-4999851819408381/2535594496` (the app ignores the reward amount: it grants +1 hint or
-  +30 s by placement). Interstitial unit `ca-app-pub-4999851819408381/6366330626`.
+- Rewarded unit `ca-app-pub-4999851819408381/2535594496` (the app ignores the reward amount: it refills today's hints or
+  grants +30 s by placement). Interstitial unit `ca-app-pub-4999851819408381/6366330626`.
 - When the app is live on the App Store (2.4), link the store listing in AdMob → App settings.
 
 ## 2. Where the IDs live
@@ -64,7 +64,7 @@ Firebase → Remote Config → add parameters (in-app defaults in `AdConfig.stan
 |---|---|---|---|
 | `ads_enabled` | Boolean | `true` | `false` turns every ad off (no SDK start on the next launch) |
 | `interstitial_every_n_games` | Number | `3` | an interstitial at most once every N finished games (min 1) |
-| `rewarded_daily_cap` | Number | `5` | rewarded "+1 hint" videos per day (0–20) |
+| `rewarded_daily_cap` | Number | `5` | Out-of-hints videos (each refills today's 5 free hints) per day (0–20) |
 
 Publish changes. The app fetches on the first foreground of a launch (5 s timeout, cached 12 h; every launch in DEBUG).
 The 10 % no-ads holdout is drawn on the device (`Ads.Holdout`) and reported as the user property `ads_holdout`
@@ -90,7 +90,7 @@ buyers accept the inventory.
 
 1. Archive with the real IDs (step 2). In TestFlight, register the tester device as a **test device** in AdMob
    (Settings → Test devices) before tapping any real ad, or AdMob may suspend the account for invalid traffic.
-2. Free account: run out of hints → "Watch a short video for +1 hint" → watch → the hint shows, the word gets ★★ at most.
+2. Free account: run out of hints → "Watch a short video to refill hints" → watch → the hint shows and 4 of 5 daily hints are left.
 3. Finish a timed game within 10 words of your best → "+30 s" offer → watch → the clock runs 30 s more.
 4. Play 3+ games in a 2nd session ≥ 3 min apart → one interstitial when leaving Game over.
 5. Premium (sandbox purchase): no ad requests at all. Check AdMob → Reports a day later (requests from the Premium

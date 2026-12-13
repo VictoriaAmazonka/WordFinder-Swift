@@ -389,8 +389,8 @@ Original plan:
 Result: Google Mobile Ads 13.13 + UMP 3.1 via SPM (and `FirebaseRemoteConfig`), behind `AdService`; `app.ads` (`AdsController`)
 does consent (UMP on every foreground, before the SDK starts), the SDK start (once, never for Premium, never before
 StoreKit's first entitlement check), one preloaded rewarded and one interstitial ad, and all offers. Out-of-hints sheet:
-"Watch a short video for +1 hint" (mockup: `surfaceRaised` 52 pt button, play icon) only while an ad is loaded and the daily
-cap allows; the reward hint is used at once and caps the word at ★★. "+30 s": a timed game that runs out within 10 words of
+"Watch a short video to refill hints" (mockup: `surfaceRaised` 52 pt button, play icon) only while an ad is loaded and the daily
+cap allows; the reward refills today's free hints to 5 and gives the hint the player tapped for at once (normal stars). "+30 s": a timed game that runs out within 10 words of
 an earlier best (not beaten) pauses on `.timeUp` and shows `ExtraTimeSheet` (once per game); closing it ends the game.
 Interstitials when leaving Game over (close, swipe back, Play again). ATT: `TrackingExplainerSheet` (one Continue button, then
 the system prompt) when leaving Game over after the 2nd game. Info.plist: `Config/WordFinder-Info.plist` (merged with the
@@ -398,14 +398,14 @@ generated one), `NSUserTrackingUsageDescription` en + uk (`InfoPlist.xcstrings`)
 GDPR message, Firebase link, Remote Config parameters, App Privacy label, the TestFlight checks (`Docs/AdMob.md`).
 Conventions from Phase 8:
 - The game never imports the SDK: views call `app.ads` (`canOfferRewardedHint`, `canOfferExtraTime`, `showRewarded`,
-  `showInterstitialIfDue`, `offerShown`); `GameEngine` stays ad-free (`offersExtraTime` closure, `useRewardedHint()`,
+  `showInterstitialIfDue`, `offerShown`); `GameEngine` stays ad-free (`offersExtraTime` closure, `refillHintsFromVideo()`,
   `extendTime(seconds:)`, `isAwaitingExtraTime`/`isPlayable`).
 - Rewards are granted only in the SDK's reward callback (`onReward`); a dismissed or failed video grants nothing.
-  `HintPolicy.grantRewardedHint()` adds a hint spent as `Use.rewarded` (the stored daily count stays 0);
-  `RoundWord.rewardedHints` (counted in `hintsUsed`) don't lower stars but cap the word at ★★.
+  `HintPolicy.refillDaily()` sets the stored `HintsLeftPerDay` back to 5 (the per-word limit still applies); hints after a
+  refill are ordinary hints (stars as usual).
 - Pacing (`AdPolicy`): interstitial at most once every `interstitial_every_n_games` (3) finished Quick play games, ≥ 3 min
   apart, from the 2nd session (`PaywallTriggers.sessionCount`), never after Daily, skipped once after a purchase prompt
-  (paywall sheet or Out-of-hints sheet) closed without a purchase/reward; rewarded hints ≤ `rewarded_daily_cap` (5) a day;
+  (paywall sheet or Out-of-hints sheet) closed without a purchase/reward; hint refills ≤ `rewarded_daily_cap` (5) a day (`Ads.RewardedHints` counts refills);
   10 % no-ads holdout drawn once on the device. `ads_enabled = false` turns everything off.
 - The timer stays paused under `.dialog` for the whole offer + video (the sheets hold it; no new pause reason).
 - Games extended with "+30 s" (`GameResult.extraSeconds > 0`) keep their local best but are not sent to the global rating

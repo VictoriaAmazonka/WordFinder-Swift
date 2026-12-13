@@ -12,7 +12,7 @@ extension L10n {
 
     // MARK: Out-of-hints sheet
 
-    static var adsWatchForHint: String { ads("Ads.WatchForHint", "Watch a short video for +1 hint") }
+    static var adsWatchForHint: String { ads("Ads.WatchForHint", "Watch a short video to refill hints") }
 
     // MARK: +30 s offer
 

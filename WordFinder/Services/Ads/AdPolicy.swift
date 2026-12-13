@@ -8,7 +8,7 @@ import Foundation
 /// - **Interstitial**: at most once every `config.interstitialEveryNGames` finished Quick play games and at
 ///   least `minInterstitialGap` (3 min) apart, never in the first session. Daily games never count or show
 ///   one; "never right after a dismissed purchase prompt" is handled by `AdsController`.
-/// - **Rewarded hints**: at most `config.rewardedDailyCap` (5) per calendar day.
+/// - **Hint refills** (Out-of-hints video, refills today's free hints): at most `config.rewardedDailyCap` (5) per calendar day.
 /// - **+30 s**: offered once per timed game when it ends within `extraTimeWindow` (10) words of an earlier best.
 /// - **Tracking prompt** (ATT): after the 2nd finished game, once.
 final class AdPolicy {
@@ -21,7 +21,7 @@ final class AdPolicy {
         static let gamesSinceInterstitial = "Ads.GamesSinceInterstitial"
         /// Date of the last interstitial.
         static let lastInterstitialAt = "Ads.LastInterstitialAt"
-        /// Int: rewarded hints granted on `rewardedHintsDate`.
+        /// Int: hint refills earned with a video on `rewardedHintsDate` (the name predates refills).
         static let rewardedHints = "Ads.RewardedHints"
         static let rewardedHintsDate = "Ads.RewardedHintsDate"
         /// Bool: the tracking explainer and system prompt were shown.
@@ -100,9 +100,9 @@ final class AdPolicy {
         defaults.set(now(), forKey: Key.lastInterstitialAt)
     }
 
-    // MARK: - Rewarded hints
+    // MARK: - Hint refills (Out-of-hints video)
 
-    /// Rewarded hints granted today.
+    /// Videos that refilled today's hints.
     var rewardedHintsToday: Int {
         guard let date = defaults.object(forKey: Key.rewardedHintsDate) as? Date,
               calendar.isDate(date, inSameDayAs: now()) else { return 0 }
@@ -111,7 +111,7 @@ final class AdPolicy {
 
     var rewardedHintsLeftToday: Int { max(0, config.rewardedDailyCap - rewardedHintsToday) }
 
-    /// Call from the reward callback of a "+1 hint" video.
+    /// Call from the reward callback of the Out-of-hints video.
     func recordRewardedHint() {
         defaults.set(rewardedHintsToday + 1, forKey: Key.rewardedHints)
         defaults.set(now(), forKey: Key.rewardedHintsDate)

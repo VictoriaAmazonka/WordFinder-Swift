@@ -134,7 +134,7 @@ struct GameView: View {
         }) {
             OutOfHintsSheet(onRewardedHint: {
                 didEarnRewardedHint = true
-                engine?.useRewardedHint()
+                engine?.refillHintsFromVideo()
             }, onKeepTrying: { isShowingOutOfHints = false })
         }
         .wfSheet(item: $extraTimeOffer, onDismiss: {

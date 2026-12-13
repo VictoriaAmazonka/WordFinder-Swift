@@ -192,13 +192,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Watch a short video for +1 hint"
+            "value" : "Watch a short video to refill hints"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Переглянути коротке відео за +1 підказку"
+            "value" : "Переглянути коротке відео й поновити підказки"
           }
         }
       }

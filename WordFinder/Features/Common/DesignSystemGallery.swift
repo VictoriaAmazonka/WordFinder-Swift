@@ -72,7 +72,7 @@ struct DesignSystemGallery: View {
                         }
                     }
                     .buttonStyle(PremiumButtonStyle(size: .huge, textStyle: .buttonHuge))
-                    Button(String("Watch a short video for +1 hint")) {}.buttonStyle(.secondary(systemImage: "play.rectangle"))
+                    Button(String("Watch a short video to refill hints")) {}.buttonStyle(.secondary(systemImage: "play.rectangle"))
                     HStack(spacing: 10) {
                         IconCircleButton(systemImage: "arrow.uturn.backward", accessibilityLabel: "Clear",
                                          size: 56, iconSize: 22, shape: .rounded(18)) {}

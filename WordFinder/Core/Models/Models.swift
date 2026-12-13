@@ -113,16 +113,9 @@ struct RoundWord: Hashable, Sendable {
     let hintsUsed: Int
     /// False when the player skipped the word or the game ended on it.
     let isSolved: Bool
-    /// Of `hintsUsed`, hints earned with a rewarded video (Phase 8).
-    var rewardedHints: Int = 0
 
     /// Stars per word: 0 hints = 3★, 1 hint = 2★, 2 or more = 1★. Unsolved words get 0.
-    /// Rewarded hints don't count, but a word solved with one gets ★★ at most.
-    var stars: Int {
-        guard isSolved else { return 0 }
-        let stars = Self.stars(forHints: hintsUsed - rewardedHints)
-        return rewardedHints > 0 ? min(2, stars) : stars
-    }
+    var stars: Int { isSolved ? Self.stars(forHints: hintsUsed) : 0 }
 
     static func stars(forHints hints: Int) -> Int { max(1, 3 - max(0, hints)) }
 }

@@ -2,10 +2,10 @@ import SwiftUI
 
 /// Out-of-hints sheet (OutOfHints.dc.html), shown inside `.wfSheet` (the container draws the
 /// grabber, `surface` background, top radius and side padding). GameView presents it when the free
-/// daily hints are used up and logs `paywall_shown`; this view offers Premium, a rewarded video for +1 hint
+/// daily hints are used up and logs `paywall_shown`; this view offers Premium, a rewarded video that refills today's hints
 /// (Phase 8: only while an ad is loaded and today's rewarded cap allows it) or "keep trying".
 struct OutOfHintsSheet: View {
-    /// The rewarded video's reward callback: grant and use the hint. Called only from the SDK callback.
+    /// The rewarded video's reward callback: refill today's hints and use one. Called only from the SDK callback.
     var onRewardedHint: () -> Void = {}
     /// Close the sheet and keep playing without a hint (also called after a successful purchase or a video).
     let onKeepTrying: () -> Void
@@ -46,7 +46,7 @@ struct OutOfHintsSheet: View {
 
     // MARK: - Sections
 
-    /// "Watch a short video for +1 hint" (mockup: `surfaceRaised`, 52 pt, play icon in `textSecondary`).
+    /// "Watch a short video to refill your hints" (mockup: `surfaceRaised`, 52 pt, play icon in `textSecondary`).
     private var videoButton: some View {
         Button {
             app.feedback.tap()

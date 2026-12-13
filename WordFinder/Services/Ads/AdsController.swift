@@ -14,7 +14,7 @@ import os
 /// - Rewards are granted only from the SDK's reward callback.
 @Observable
 final class AdsController {
-    /// A rewarded ad is loaded (the "+1 hint" button and the "+30 s" offer show only then).
+    /// A rewarded ad is loaded (the refill-hints button and the "+30 s" offer show only then).
     private(set) var isRewardedReady = false
     private(set) var isInterstitialReady = false
     /// A full-screen ad is on screen.
@@ -123,7 +123,7 @@ final class AdsController {
 
     // MARK: - Rewarded
 
-    /// The Out-of-hints sheet may show "Watch a short video for +1 hint".
+    /// The Out-of-hints sheet may show "Watch a short video to refill hints".
     var canOfferRewardedHint: Bool {
         isRewardedReady && isEligible && policy.rewardedHintsLeftToday > 0
     }

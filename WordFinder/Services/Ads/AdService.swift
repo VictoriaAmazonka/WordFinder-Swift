@@ -13,7 +13,7 @@ enum AdFormat: String, Sendable {
 /// Where an ad is offered. Raw values are the `source` parameter of `ad_offer_shown` / `ad_reward_granted`:
 /// never rename them.
 enum AdPlacement: String, Sendable {
-    /// "Watch a short video for +1 hint" in the Out-of-hints sheet.
+    /// "Watch a short video to refill hints" in the Out-of-hints sheet.
     case outOfHints = "out_of_hints"
     /// "+30 s" when a timed game ends close to the player's best.
     case extraTime = "extra_time"
@@ -71,7 +71,7 @@ struct AdConfig: Equatable, Sendable {
     var adsEnabled = true
     /// An interstitial at most once every N finished games.
     var interstitialEveryNGames = 3
-    /// Rewarded hints per day.
+    /// Hint-refill videos per day.
     var rewardedDailyCap = 5
 
     static let standard = AdConfig()

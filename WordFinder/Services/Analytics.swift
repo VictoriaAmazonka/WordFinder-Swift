@@ -41,7 +41,7 @@ enum AnalyticsEvent: Equatable {
     case streakFreezeUsed(number: Int)
     /// The notification permission prompt was answered (asked after the 2nd daily or from Me).
     case reminderPermission(granted: Bool)
-    /// Ads (Phase 8). An ad offer became visible (the "+1 hint" button, the "+30 s" offer, an interstitial about to show).
+    /// Ads (Phase 8). An ad offer became visible (the refill-hints button, the "+30 s" offer, an interstitial about to show).
     case adOfferShown(format: AdFormat, placement: AdPlacement)
     /// A full-screen ad was shown and closed.
     case adWatched(format: AdFormat)
