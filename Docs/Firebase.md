@@ -237,7 +237,7 @@ Survival boards exist in the scheme only; `submitScore` refuses survival and dai
 | `leaderboards/{boardId}` `{mode, lang, period, realCount, seedCount, seedsHidden, lastSeedAt}` | functions | signed-in players |
 | `leaderboards/{boardId}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}` | functions only | signed-in players |
 
-Functions (`functions/`, TypeScript, Node 20, region `europe-west1`, firebase-functions 6.x):
+Functions (`functions/`, TypeScript, Node 22, region `europe-west1`, firebase-functions 6.x):
 - `submitScore` (callable, auth + App Check enforced): checks the payload, that the result is possible
   (≤ mode seconds / 6 words, time within the mode, ≥ 6 s per word), a jump over the player's own best
   (> 2× + 8 words), the rate limit (games can't overlap: the next result needs 90 % of its played time since the

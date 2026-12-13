@@ -4,7 +4,7 @@
   "description": "Phase 6 Cloud Functions: submitScore, deletePlayerData, seed refresh (see Docs/Firebase.md).",
   "main": "lib/src/index.js",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "scripts": {
     "build": "tsc",
