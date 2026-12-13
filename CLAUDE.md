@@ -113,7 +113,8 @@ Still open:
 - Console and release steps: Firebase deploy (Blaze), seeding, publishing daily puzzles and word pack v3
   (`Docs/Firebase.md`); UMP message, Firebase link, Remote Config, App Privacy label (`Docs/AdMob.md`);
   enable iCloud on the App ID; Family Sharing on the Premium product.
-- Placeholders: `PaywallLinks.privacyPolicy` (`PaywallView.swift`) and `StoreService.founderCutoff` (set to the release date).
+- Placeholder: `StoreService.founderCutoff` (set to the release date). Set the App Store Connect Privacy Policy URL to
+  match `PaywallLinks.privacyPolicy`.
 - Checks: TestFlight runs, two-device tests (daily, sync), Instruments 60 fps.
 - Content: ≈150–200 unreviewed UK clues may echo the word's root; a few legacy words to reconsider.
 
@@ -126,4 +127,4 @@ accessibility pass, on-device easier clues (iOS 26+), more languages, custom wor
 - StoreKit sandbox: purchase, restore, refund, Ask to Buy.
 - `en` and `uk` strings complete.
 - `wordgen verify`, wordgen tests, functions, emulator and rules tests pass.
-- Replace the placeholders listed under Status.
+- Replace the placeholder listed under Status.

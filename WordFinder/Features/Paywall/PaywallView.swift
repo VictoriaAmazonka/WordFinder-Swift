@@ -236,9 +236,8 @@ struct PaywallView: View {
 enum PaywallLinks {
     /// Apple's standard EULA (the app has no custom terms).
     static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-    /// Privacy policy. TODO: replace with the app's own privacy policy page once it is published
-    /// (it must match the App Store Connect "Privacy Policy URL").
-    static let privacyPolicy = URL(string: "https://www.apple.com/legal/privacy/")!
+    /// The app's privacy policy (it must match the App Store Connect "Privacy Policy URL").
+    static let privacyPolicy = URL(string: "https://seniuk.dev/apps/wordfinder/privacy")!
 }
 
 // MARK: - Header tiles
