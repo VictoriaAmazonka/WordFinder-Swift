@@ -85,6 +85,11 @@ final class GameRepository: GameDataSource {
 
     // MARK: - Private
 
+    /// Call after word content changed underneath (a remote pack was applied).
+    func clearCaches() {
+        categoryCache.removeAll()
+    }
+
     private func categories() -> [Int: WordCategory] {
         let language = language
         if let cached = categoryCache[language] { return cached }

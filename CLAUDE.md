@@ -20,7 +20,7 @@ from `xcrun simctl list devices`.
 
 DEBUG launch argument `-wfScreen <home|daily|words|me|classic|game|outOfHints|gameOver|paywall|howToPlay>` opens a screen directly
 (add `-IsFirstGame '<false/>'` to skip How to play) — use it with `xcrun simctl launch` for screenshots.
-More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`), `-wfPaywallSource <raw value>`,
+More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWord|hint|solved` (with `-wfScreen game`), `-wfPaywallSource <raw value>`,
 `-IsPro '<true/>' -IsFounder '<true/>'` (Me with the Founder card). `-wfScreen gameOver` opens the automatic paywall after ~1.5 s.
 
 ## Layout
@@ -30,16 +30,17 @@ More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`)
 | `WordFinder/Core/Grid` | `WordFitter`, `LetterGrid`, seedable RNG (`WordFitter.swift`) |
 | `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
 | `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult` |
-| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 3), `DatabaseBootstrap`, content sync, legacy import |
+| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 3), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
-| `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics` (logs only today) |
+| `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics`, `RemoteContentService` (new words from Firebase) |
 | `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
 | `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`), `Components/`, `DesignSystemGallery.swift` |
-| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous) |
+| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
-| `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings tests |
+| `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent tests |
 | `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
-| `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats` |
+| `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
+| `firebase/`, `firebase.json` | Firestore and Storage security rules, emulator rules tests (`firebase/tests`) |
 | `Design/AppIcon` | App icon generator (`swift Design/AppIcon/make_icon.swift`), SVG sources, candidates; chosen icon B (light/dark/tinted) |
 
 ## Rules that must not break
@@ -60,7 +61,14 @@ More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`)
   languages and features. No subscriptions, consumables or paid word packs.
 - Every user-facing string goes in `Localizable.xcstrings` with both `en` and `uk`.
 - Schema changes are a new step in `Migrations` (bump `latestVersion`) plus a test in `DatabaseTests`.
-- Never commit `GoogleService-Info.plist`, Firebase service-account keys or `.env` files.
+- Never commit `GoogleService-Info.plist`, Firebase service-account keys, `.firebaserc` or `.env` files.
+- **Remote word packs** (Phase 4) carry one content version: `Content/manifest.json` "version", also written to the
+  bundled `Resources/ContentVersion.json` by `wordgen build`. Publish only committed, built content
+  (`wordgen publish --dry-run`, then `publish`); never lower or reuse a version. Packs are full (every row of a
+  language) and applied by `ContentPackApplier`: upsert by `Id`, progress untouched, nothing deleted, an id may
+  change its word only through `corrections.csv`. A pack format change bumps `format` and `minAppBuild`.
+  `RemoteContentService.Keys` (`RemoteContentVersion`, `RemoteContentLastCheck`, `RemoteContentHistory`,
+  `RemoteContentBanner`) are stored `UserDefaults` keys: never rename them.
 
 ## Design: "Ink & Ember"
 
@@ -212,10 +220,18 @@ category, about 30 categories, mix 30 % Easy / 40 % Medium / 30 % Hard, **200 fr
 - **Done when:** bundled `Words.db` has ≈2,500 words per language, all checks pass in CI,
   `DatabaseTests` cover the v3 migration and that upgrading keeps progress for IDs 1–683.
 
-### Phase 4: Remote word updates via Firebase (≈1 week)
+### Phase 4: Remote word updates via Firebase (≈1 week) — done in code (needs the console steps in `Docs/Firebase.md` → "Publishing words")
+Result: full packs per language `content/{lang}/v{N}.json` (~0.65 MB en, ~0.8 MB uk, compact JSON, rows with the CSV
+columns plus categories and corrections) and the Firestore doc `content/manifest`; `RemoteContentService` behind the
+`RemoteContentSource` protocol (fakes in `RemoteContentTests`), checks on launch/foreground at most once every 7 days (every
+time in DEBUG), caches verified packs in `Library/RemoteContent` and re-applies them after a bundled sync with older
+words. The bundled sync now also runs when `ContentVersion.json` changes, not only the build number. Home banner,
+Me "N new words added this month, included", `content_updated` event. DEBUG: `-wfNewWords N` fakes a pack.
+Rules tests run on the emulators (`Docs/Firebase.md`). Open: the user's console steps and the TestFlight check.
+Original plan:
 - Firebase Storage holds versioned packs `content/{lang}/v{N}.json` (or `.sqlite`); Firestore doc
   `content/manifest` holds `{version, minAppBuild, packs: [{lang, path, sha256, count}]}`.
-- `RemoteContentService`: on launch/foreground (at most once a day), read the manifest, download
+- `RemoteContentService`: on launch/foreground (at most once every 7 days), read the manifest, download
   newer packs, verify SHA-256, upsert by `Id` through the existing content sync (never touch
   `IsPlayed`/`IsAnswered`), store the applied version in `UserDefaults`. Offline: no-op.
 - "New words added" banner on Home; Me screen shows "N new words this month, included".
@@ -311,5 +327,5 @@ custom word lists, friend duels (seeded grids). Raise the price as content grows
 - Upgrade test: App Store build → play → install new build over it; Premium, scores, progress intact.
 - StoreKit sandbox purchase, restore, refund (revocation) and Ask to Buy.
 - `en` and `uk` strings complete; screenshots updated when UI changed.
-- `python3 Tools/wordgen/wordgen.py verify` passes.
+- `python3 Tools/wordgen/wordgen.py verify` passes (and `python3 -m unittest discover -s Tools/wordgen -p 'test_*.py'`).
 - Before release: replace the placeholder `PaywallLinks.privacyPolicy` URL in `Features/Paywall/PaywallView.swift`.

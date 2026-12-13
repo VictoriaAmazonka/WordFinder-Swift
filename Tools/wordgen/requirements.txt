@@ -1,0 +1,2 @@
+# Only for `wordgen publish` (Phase 4). check/build/verify/stats need no packages.
+firebase-admin>=6.5,<8

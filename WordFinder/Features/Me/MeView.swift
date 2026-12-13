@@ -12,6 +12,7 @@ struct MeView: View {
     @State private var total = 0
     @State private var allWords = 0
     @State private var proWords = 0
+    @State private var newThisMonth = 0
     @State private var isChoosingLanguage = false
 
     private let timedDurations = [2, 5, 10]
@@ -52,6 +53,7 @@ struct MeView: View {
         .onChange(of: router.tab) { _, tab in if tab == .me { refresh() } }
         .onChange(of: isPro) { refresh() }
         .onChange(of: settings.language) { refresh() }
+        .onChange(of: app.remoteContent.contentRevision) { refresh() }
         .confirmationDialog(L10n.shellMeWordLanguage, isPresented: $isChoosingLanguage, titleVisibility: .visible) {
             ForEach(Language.allCases, id: \.self) { language in
                 Button(L10n.language(language)) {
@@ -64,16 +66,18 @@ struct MeView: View {
 
     // MARK: - Premium
 
-    /// Premium owner card: gold crown, "Premium" (or "Premium · Founder" for 1.x buyers), and how many
-    /// words are included. The mockup's "N new words added this month" row needs remote word updates
-    /// (Phase 4); until then the card shows the real number of words included.
+    /// Premium owner card: gold crown, "Premium" (or "Premium · Founder" for 1.x buyers) and the mockup's
+    /// "N new words added this month, included" row (remote word packs, Phase 4). In a month with no new
+    /// words the row shows how many words are included instead.
     private var premiumCard: some View {
         let isFounder = app.store.isFounder
         return Card(style: .premium) {
             VStack(alignment: .leading, spacing: 14) {
                 premiumHeader(title: isFounder ? L10n.shellMePremiumFounder : L10n.shellMePremium,
                               subtitle: isFounder ? L10n.shellMeFounderOwned : L10n.shellMePremiumOwned)
-                if allWords > 0 {
+                if newThisMonth > 0 {
+                    goldInsetRow(L10n.shellMeNewWordsThisMonth(newThisMonth))
+                } else if allWords > 0 {
                     goldInsetRow(L10n.shellMeWordsIncluded(allWords))
                 }
             }
@@ -252,5 +256,6 @@ struct MeView: View {
         total = repository.countWords(includePro: isPro)
         allWords = repository.countWords(includePro: true)
         proWords = repository.countProWords()
+        newThisMonth = app.remoteContent.wordsAddedThisMonth(language: app.settings.language)
     }
 }

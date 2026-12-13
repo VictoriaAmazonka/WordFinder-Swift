@@ -15,3 +15,14 @@ serviceAccount*.json
 # SQLite side files (never commit)
 *.db-shm
 *.db-wal
+
+# wordgen publish (Phase 4): venv, Python caches; packs go to build/publish/ (ignored above)
+Tools/wordgen/.venv/
+__pycache__/
+
+# Firebase CLI and emulators (.firebaserc holds only the project id; keep it local, see .firebaserc.example)
+.firebaserc
+firebase/node_modules/
+firebase/tests/node_modules/
+firebase-debug.log
+*-debug.log

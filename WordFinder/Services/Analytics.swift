@@ -19,6 +19,8 @@ enum AnalyticsEvent: Equatable {
     case restoreSucceeded
     case restoreFoundNothing
     case entitlementRevoked
+    /// A remote word pack was applied (Phase 4): content version and live words it added.
+    case contentUpdated(version: Int, words: Int)
 
     var name: String {
         switch self {
@@ -38,6 +40,7 @@ enum AnalyticsEvent: Equatable {
         case .restoreSucceeded: "restore_succeeded"
         case .restoreFoundNothing: "restore_found_nothing"
         case .entitlementRevoked: "entitlement_revoked"
+        case .contentUpdated: "content_updated"
         }
     }
 
@@ -50,6 +53,7 @@ enum AnalyticsEvent: Equatable {
         case .hintsExhausted(let isPro): ["is_pro": "\(isPro)"]
         case .paywallShown(let source), .purchaseStarted(let source): ["source": source.rawValue]
         case .purchaseFailed(let reason): ["reason": reason]
+        case .contentUpdated(let version, let words): ["version": "\(version)", "words": "\(words)"]
         default: [:]
         }
     }
@@ -64,6 +68,7 @@ enum AnalyticsEvent: Equatable {
             ["mode": .int(mode.storedDuration), "score": .int(score), "is_record": .bool(isRecord)]
         case .paywallShown(let source), .purchaseStarted(let source): ["source": .string(source.rawValue)]
         case .purchaseFailed(let reason): ["reason": .string(String(reason.prefix(100)))]
+        case .contentUpdated(let version, let words): ["version": .int(version), "words": .int(words)]
         default: [:]
         }
     }

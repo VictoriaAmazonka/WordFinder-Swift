@@ -1,0 +1,15 @@
+rules_version = '2';
+
+// WordFinder Cloud Storage rules. Deploy: firebase deploy --only storage
+// Tests: firebase/tests/rules.test.mjs (see Docs/Firebase.md).
+//
+// Phase 4: word packs content/{lang}/v{N}.json are public read; only the Admin SDK
+// (wordgen publish) uploads them. Clients never write. Anything not matched below is denied.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /content/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

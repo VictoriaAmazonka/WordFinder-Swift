@@ -12,6 +12,7 @@ final class AppModel {
     let auth = AuthService()
     let paywallTriggers: PaywallTriggers
     let repository: GameRepository?
+    let remoteContent: RemoteContentService
     let startupError: String?
 
     init(defaults: UserDefaults = .standard) {
@@ -24,8 +25,10 @@ final class AppModel {
         store = StoreService(defaults: defaults, analytics: analytics)
         feedback = FeedbackService(settings: settings)
 
+        var database: SQLiteDatabase?
         do {
             let outcome = try DatabaseBootstrap.open(defaults: defaults)
+            database = outcome.database
             repository = GameRepository(database: outcome.database) { settings.language }
             startupError = nil
             if outcome.importedLegacyData { analytics.track(.legacyDataImported) }
@@ -33,6 +36,17 @@ final class AppModel {
             repository = nil
             startupError = String(describing: error)
         }
+        #if DEBUG
+        let alwaysCheck = true
+        #else
+        let alwaysCheck = false
+        #endif
+        remoteContent = RemoteContentService(source: FirebaseContentSource.makeIfAvailable(),
+                                             database: database,
+                                             defaults: defaults, analytics: analytics, alwaysCheck: alwaysCheck)
+        #if DEBUG
+        remoteContent.applyDebugLaunchArguments()
+        #endif
         let store = self.store
         let repository = self.repository
         paywallTriggers = PaywallTriggers(
@@ -45,6 +59,13 @@ final class AppModel {
 
         // Anonymous sign-in runs in the background; startup never waits for it.
         Task { [auth] in await auth.signInAnonymouslyIfNeeded() }
+    }
+
+    /// New words from Firebase: on launch and on every return to the foreground (the service keeps it to once every 7 days).
+    func checkForNewWords() {
+        Task { [remoteContent, repository] in
+            if case .applied = await remoteContent.refresh() { repository?.clearCaches() }
+        }
     }
 
     /// Applies the Auto / Light / Dark setting to every window.

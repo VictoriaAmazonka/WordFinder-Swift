@@ -42,6 +42,7 @@ struct AppShell: View {
             case .active:
                 app.paywallTriggers.sceneDidBecomeActive()
                 showSoftPaywallIfDue()
+                app.checkForNewWords()
             case .background:
                 app.paywallTriggers.sceneDidEnterBackground()
             default:

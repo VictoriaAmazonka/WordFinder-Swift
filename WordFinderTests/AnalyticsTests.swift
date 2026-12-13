@@ -78,6 +78,7 @@ struct AnalyticsTests {
             .freeWordsExhausted, .paywallShown(source: .settings), .purchaseStarted(source: .settings),
             .purchaseSucceeded, .purchasePending, .purchaseCancelled, .purchaseFailed(reason: ""),
             .restoreStarted, .restoreSucceeded, .restoreFoundNothing, .entitlementRevoked,
+            .contentUpdated(version: 3, words: 150),
         ]
         let valid = /^[a-z][a-z0-9_]*$/
         for event in events {

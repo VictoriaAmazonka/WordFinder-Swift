@@ -9,12 +9,24 @@ struct HomeView: View {
     @State private var freeAnswered = 0
     @State private var freeTotal = 0
     @State private var proWords = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let isPro = app.store.isPro
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                if let newWords = app.remoteContent.bannerCounts[app.settings.language] {
+                    NewWordsBanner(count: newWords, isPro: isPro) {
+                        app.feedback.tap()
+                        withAnimation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner) {
+                            app.remoteContent.dismissBanner()
+                        }
+                    }
+                    .padding(.top, 12)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .onAppear { app.feedback.soft() }
+                }
                 DailyHeroCard { router.tab = .daily }
                     .padding(.top, 18)
 
@@ -49,6 +61,9 @@ struct HomeView: View {
         .onChange(of: router.path.isEmpty) { _, isHome in if isHome { refresh() } }
         .onChange(of: isPro) { refresh() }
         .onChange(of: app.settings.language) { refresh() }
+        .onChange(of: app.remoteContent.contentRevision) { refresh() }
+        .animation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner,
+                   value: app.remoteContent.bannerCounts)
         .wfSheet(isPresented: $isChoosingDuration) {
             ClassicDurationSheet { mode in
                 isChoosingDuration = false
@@ -143,6 +158,44 @@ struct HomeView: View {
         freeAnswered = repository.countAnswered(includePro: false)
         freeTotal = repository.countWords(includePro: false)
         proWords = repository.countProWords()
+    }
+}
+
+// MARK: - New words banner
+
+/// Shown after a remote word pack added words in the player's language (Phase 4), until dismissed.
+/// No mockup: a standard Home card with an ember icon tile, like the quick-play tiles.
+private struct NewWordsBanner: View {
+    let count: Int
+    let isPro: Bool
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Ink.ember)
+                .frame(width: 44, height: 44)
+                .background(Ink.emberBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.shellNewWordsTitle(count))
+                    .textStyle(.sectionSmall)
+                    .foregroundStyle(Ink.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(isPro ? L10n.shellNewWordsIncluded : L10n.shellNewWordsText)
+                    .textStyle(.caption)
+                    .foregroundStyle(Ink.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.shellNewWordsDismiss,
+                             iconSize: 14, fill: Ink.surfaceRaised, action: onDismiss)
+        }
+        .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground(CardStyle(fill: Ink.surface, border: Ink.border, radius: Ink.Radius.card, padding: EdgeInsets()))
     }
 }
 

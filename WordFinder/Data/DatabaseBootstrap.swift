@@ -20,27 +20,38 @@ enum DatabaseBootstrap {
     static func open(directory: URL? = nil,
                      bundledDatabase: URL? = Bundle.main.url(forResource: "Words", withExtension: "db"),
                      defaults: UserDefaults = .standard,
-                     contentVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") throws -> Outcome {
+                     contentVersion: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
+                     bundledContentVersion: Int = BundledContent.version(),
+                     packCache: ContentPackCache = .standard) throws -> Outcome {
         guard let bundledDatabase else {
             throw SQLiteDatabase.DatabaseError(message: "Words.db is missing from the app bundle")
         }
         let fileManager = FileManager.default
         let folder = try directory ?? fileManager.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let url = folder.appendingPathComponent(fileName)
+        // Sync when the build or the bundled words change (a content-only rebuild keeps the build number).
+        let syncStamp = "\(contentVersion)+\(bundledContentVersion)"
 
         let imported = LegacyImporter.run(databaseURL: url, defaults: defaults)
 
         if !fileManager.fileExists(atPath: url.path) {
             try fileManager.copyItem(at: bundledDatabase, to: url)
-            defaults.set(contentVersion, forKey: Keys.contentVersion)
+            defaults.set(syncStamp, forKey: Keys.contentVersion)
         }
 
         let db = try SQLiteDatabase(path: url.path)
         try Migrations.migrate(db)
 
-        if defaults.string(forKey: Keys.contentVersion) != contentVersion || imported {
+        if defaults.string(forKey: Keys.contentVersion) != syncStamp || imported {
             try ContentSync.sync(db, bundledDatabasePath: bundledDatabase.path)
-            defaults.set(contentVersion, forKey: Keys.contentVersion)
+            // Words that arrived remotely after this build was made win over the older bundled copy.
+            do {
+                try RemoteContentService.reapplyCachedPacks(to: db, bundledVersion: bundledContentVersion,
+                                                            defaults: defaults, cache: packCache)
+            } catch {
+                log.error("Could not re-apply remote words: \(String(describing: error), privacy: .public)")
+            }
+            defaults.set(syncStamp, forKey: Keys.contentVersion)
         }
         return Outcome(database: db, importedLegacyData: imported)
     }

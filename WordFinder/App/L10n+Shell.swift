@@ -47,6 +47,11 @@ extension L10n {
     static var shellMeFounderOwned: String { shell("Shell.Me.FounderOwned", "Bought before 2.0. Everything is yours, forever.") }
     static var shellMePremiumOwned: String { shell("Shell.Me.PremiumOwned", "Everything is yours, forever.") }
     static func shellMeWordsIncluded(_ count: Int) -> String { shell("Shell.Me.WordsIncluded", "%d words included, and every future one", count) }
+    static func shellMeNewWordsThisMonth(_ count: Int) -> String { shell("Shell.Me.NewWordsThisMonth", "%d new words added this month, included", count) }
+    static func shellNewWordsTitle(_ count: Int) -> String { shell("Shell.Home.NewWordsTitle", "%d new words added", count) }
+    static var shellNewWordsText: String { shell("Shell.Home.NewWordsText", "Fresh clues arrived. No app update needed.") }
+    static var shellNewWordsIncluded: String { shell("Shell.Home.NewWordsIncluded", "Included in your Premium. No app update needed.") }
+    static var shellNewWordsDismiss: String { shell("Shell.Home.NewWordsDismiss", "Dismiss") }
     static var shellMeUpgradeText: String { shell("Shell.Me.UpgradeText", "One payment. No subscription. Family Sharing.") }
     static func shellMeProWords(_ count: Int) -> String { shell("Shell.Me.ProWords", "%d more words with Premium", count) }
     static var shellMeBestScores: String { shell("Shell.Me.BestScores", "Best scores") }

@@ -1,12 +1,22 @@
 #!/usr/bin/env python3
 """wordgen: checks the word content in Content/ and builds the bundled Words.db from it.
 
-Not shipped with the app. Python 3 standard library only.
+Not shipped with the app. check/build/verify/stats use the Python 3 standard library only (3.9+);
+publish needs firebase-admin in Tools/wordgen/.venv (see Tools/wordgen/README.md) unless --dry-run.
 
     python3 Tools/wordgen/wordgen.py check            # validate Content/*.csv (exit 1 on errors)
-    python3 Tools/wordgen/wordgen.py build            # check, then write Words.db + Content/manifest.json
-    python3 Tools/wordgen/wordgen.py verify           # CI: Words.db and manifest match the CSVs
+    python3 Tools/wordgen/wordgen.py build            # check, then write Words.db, Content/manifest.json and
+                                                      #   WordFinder/Resources/ContentVersion.json
+    python3 Tools/wordgen/wordgen.py verify           # CI: Words.db, manifest and ContentVersion.json match the CSVs
     python3 Tools/wordgen/wordgen.py stats            # counts per language, category and difficulty
+    python3 Tools/wordgen/wordgen.py publish --dry-run                 # write packs to build/publish/, upload nothing
+    Tools/wordgen/.venv/bin/python Tools/wordgen/wordgen.py publish --credentials ~/.config/wordfinder/firebase-admin.json
+
+publish (Phase 4, Docs/Firebase.md): one FULL pack per language, Storage content/{lang}/v{N}.json (compact UTF-8
+JSON: format, lang, version, categories, corrections, words sorted by id, retired rows included), then the
+Firestore doc content/manifest {format, version, minAppBuild, publishedAt, packs: [{lang, path, sha256, count,
+bytes}]}. N is Content/manifest.json "version". Packs go up first, the manifest last. It refuses when the remote
+version is newer, when a pack path already holds other bytes, or when Content/manifest.json is stale.
 
 Content/{en,uk}.csv columns:
     id, word, clue, easier_clue, translation, category, complexity, is_pro, is_daily, added_in, retired
@@ -42,6 +52,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CONTENT = os.path.join(ROOT, "Content")
 DB_PATH = os.path.join(ROOT, "WordFinder", "Resources", "Words.db")
 MANIFEST = os.path.join(CONTENT, "manifest.json")
+CONTENT_VERSION = os.path.join(ROOT, "WordFinder", "Resources", "ContentVersion.json")
+PUBLISH_OUT = os.path.join(ROOT, "build", "publish")   # gitignored
 
 LANGS = {
     # lang: (csv file, table suffix, alphabet) — alphabets match Language.alphabet in the app.
@@ -68,8 +80,8 @@ def read_csv_text(text: str) -> list[dict]:
     return [dict(row) for row in reader]
 
 
-def load_categories(path=os.path.join(CONTENT, "categories.csv")) -> list[dict]:
-    with open(path, encoding="utf-8", newline="") as f:
+def load_categories(path: str | None = None) -> list[dict]:
+    with open(path or os.path.join(CONTENT, "categories.csv"), encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     for r in rows:
         r["id"] = int(r["id"])
@@ -77,14 +89,14 @@ def load_categories(path=os.path.join(CONTENT, "categories.csv")) -> list[dict]:
     return rows
 
 
-def load_words(lang: str, folder=CONTENT) -> list[dict]:
-    with open(os.path.join(folder, LANGS[lang][0]), encoding="utf-8", newline="") as f:
+def load_words(lang: str, folder: str | None = None) -> list[dict]:
+    with open(os.path.join(folder or CONTENT, LANGS[lang][0]), encoding="utf-8", newline="") as f:
         return read_csv_text(f.read())
 
 
-def write_words(lang: str, rows: list[dict], folder=CONTENT) -> None:
+def write_words(lang: str, rows: list[dict], folder: str | None = None) -> None:
     rows = sorted(rows, key=lambda r: int(r["id"]))
-    with open(os.path.join(folder, LANGS[lang][0]), "w", encoding="utf-8", newline="") as f:
+    with open(os.path.join(folder or CONTENT, LANGS[lang][0]), "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=COLUMNS, lineterminator="\n")
         w.writeheader()
         for r in rows:
@@ -350,6 +362,16 @@ def content_hashes() -> dict:
     return {name: sha256_file(os.path.join(CONTENT, name)) for name in ("categories.csv", "en.csv", "uk.csv")}
 
 
+def content_version_json(version: int) -> str:
+    """The bundled ContentVersion.json: tells the app which content version its Words.db carries."""
+    return json.dumps({"version": version}, indent=2) + "\n"
+
+
+def write_content_version(version: int) -> None:
+    with open(CONTENT_VERSION, "w", encoding="utf-8") as f:
+        f.write(content_version_json(version))
+
+
 def build(args) -> int:
     errors, warnings = check(args.baseline, quiet=True)
     if not report(errors, warnings, quiet=True):
@@ -375,7 +397,9 @@ def build(args) -> int:
     with open(MANIFEST, "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
         f.write("\n")
-    print(f"wrote {os.path.relpath(DB_PATH, ROOT)} and Content/manifest.json (content version {version})")
+    write_content_version(version)
+    print(f"wrote {os.path.relpath(DB_PATH, ROOT)}, Content/manifest.json and "
+          f"{os.path.relpath(CONTENT_VERSION, ROOT)} (content version {version})")
     for lang, s in manifest["languages"].items():
         print(f"  {lang}: {s['count']} words, {s['free']} free, {s['byComplexity']}, retired {s['retired']}")
     return 0
@@ -401,6 +425,15 @@ def verify(args) -> int:
     if manifest.get("database", {}).get("sha256") != sha256_file(DB_PATH):
         print("error: Content/manifest.json database hash is stale; run `wordgen build`")
         ok = False
+    rel = os.path.relpath(CONTENT_VERSION, ROOT)
+    if not os.path.exists(CONTENT_VERSION):
+        print(f"error: {rel} is missing; run `wordgen build`")
+        ok = False
+    else:
+        with open(CONTENT_VERSION, encoding="utf-8") as f:
+            if f.read() != content_version_json(manifest.get("version", 0)):
+                print(f"error: {rel} does not match Content/manifest.json version; run `wordgen build`")
+                ok = False
     print("verify:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -420,16 +453,271 @@ def print_stats(args) -> int:
     return 0
 
 
-def main() -> int:
+# ---------------------------------------------------------------- publish (Phase 4: remote word packs)
+
+PACK_FORMAT = 1
+DEFAULT_MIN_APP_BUILD = 20000   # CFBundleVersion of the first build that reads remote packs
+PACK_CONTENT_TYPE = "application/json; charset=utf-8"
+PACK_CACHE_CONTROL = "public, max-age=31536000, immutable"   # pack paths are versioned and never rewritten
+MANIFEST_DOC = ("content", "manifest")   # Firestore collection, document
+VENV_HINT = ("firebase-admin is not installed. Create the venv once:\n"
+             "  python3 -m venv Tools/wordgen/.venv && Tools/wordgen/.venv/bin/pip install -r Tools/wordgen/requirements.txt\n"
+             "then run: Tools/wordgen/.venv/bin/python Tools/wordgen/wordgen.py publish ...")
+
+
+class PublishError(Exception):
+    pass
+
+
+def pack_path(lang: str, version: int) -> str:
+    return f"content/{lang}/v{version}.json"
+
+
+def pack_categories() -> list[dict]:
+    return [{"id": c["id"], "name_en": c["name_en"].strip(), "name_uk": c["name_uk"].strip(), "is_free": c["is_free"]}
+            for c in sorted(load_categories(), key=lambda c: c["id"])]
+
+
+def pack_corrections(lang: str) -> list[dict]:
+    path = os.path.join(CONTENT, "corrections.csv")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["lang"].strip() == lang]
+    return [{"id": int(r["id"]), "old_word": r["old_word"].strip(), "new_word": r["new_word"].strip()}
+            for r in sorted(rows, key=lambda r: int(r["id"]))]
+
+
+def pack_words(lang: str) -> list[dict]:
+    out = []
+    for r in sorted(load_words(lang), key=lambda r: int(r["id"])):
+        out.append({
+            "id": int(r["id"]), "word": r["word"].strip(), "clue": r["clue"].strip(),
+            "easier_clue": r["easier_clue"].strip(), "translation": r["translation"].strip(),
+            "category": int(r["category"]), "complexity": r["complexity"].strip(),
+            "is_pro": int(r["is_pro"]), "is_daily": int(r["is_daily"]), "added_in": int(r["added_in"]),
+            "retired": r["retired"].strip(),
+        })
+    return out
+
+
+def encode_pack(pack: dict) -> bytes:
+    """Compact UTF-8 JSON. The sha256 in the manifest is of exactly these bytes."""
+    return json.dumps(pack, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def build_packs(version: int) -> list[dict]:
+    """One FULL pack per language: every row (retired included), all categories, that language's corrections."""
+    categories = pack_categories()
+    packs = []
+    for lang in LANGS:
+        words = pack_words(lang)
+        data = encode_pack({"format": PACK_FORMAT, "lang": lang, "version": version, "categories": categories,
+                            "corrections": pack_corrections(lang), "words": words})
+        packs.append({"lang": lang, "path": pack_path(lang, version), "data": data,
+                      "sha256": hashlib.sha256(data).hexdigest(),
+                      "count": sum(1 for w in words if not w["retired"]), "bytes": len(data)})
+    return packs
+
+
+def manifest_doc(version: int, min_app_build: int, packs: list[dict], published_at: str | None = None) -> dict:
+    import datetime
+    if published_at is None:
+        published_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"format": PACK_FORMAT, "version": version, "minAppBuild": min_app_build, "publishedAt": published_at,
+            "packs": [{k: p[k] for k in ("lang", "path", "sha256", "count", "bytes")} for p in packs]}
+
+
+def manifest_is_fresh() -> tuple[bool, dict]:
+    if not os.path.exists(MANIFEST):
+        return False, {}
+    with open(MANIFEST, encoding="utf-8") as f:
+        manifest = json.load(f)
+    return manifest.get("files") == content_hashes() and manifest.get("languages") == stats(), manifest
+
+
+def write_publish_output(out: str, packs: list[dict], doc: dict) -> list[str]:
+    paths = []
+    for p in packs:
+        path = os.path.join(out, *p["path"].split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(p["data"])
+        paths.append(path)
+    path = os.path.join(out, "manifest.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    paths.append(path)
+    return paths
+
+
+class FirebaseUploader:
+    """The only code that talks to Firebase (Admin SDK). Tests pass a fake with the same four methods."""
+
+    def __init__(self, credentials_path: str, bucket: str):
+        try:
+            import firebase_admin
+            from firebase_admin import credentials, firestore, storage
+        except ImportError as e:
+            raise PublishError(VENV_HINT) from e
+        app = firebase_admin.initialize_app(credentials.Certificate(credentials_path), {"storageBucket": bucket},
+                                            name="wordgen-publish")
+        self._db = firestore.client(app)
+        self._bucket = storage.bucket(app=app)
+
+    def _doc(self):
+        return self._db.collection(MANIFEST_DOC[0]).document(MANIFEST_DOC[1])
+
+    def read_manifest(self) -> dict | None:
+        snap = self._doc().get()
+        return snap.to_dict() if snap.exists else None
+
+    def existing_pack(self, path: str) -> bytes | None:
+        blob = self._bucket.get_blob(path)
+        return None if blob is None else blob.download_as_bytes()
+
+    def upload_pack(self, path: str, data: bytes) -> None:
+        blob = self._bucket.blob(path)
+        blob.cache_control = PACK_CACHE_CONTROL
+        blob.upload_from_string(data, content_type=PACK_CONTENT_TYPE)
+
+    def write_manifest(self, doc: dict) -> None:
+        self._doc().set(doc)
+
+
+def resolve_credentials(arg: str | None) -> str:
+    path = arg or os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
+    if not path:
+        raise PublishError("no service-account key: pass --credentials PATH or set GOOGLE_APPLICATION_CREDENTIALS "
+                           "(keep the key outside the repo, see Docs/Firebase.md)")
+    path = os.path.expanduser(path)
+    if not os.path.isfile(path):
+        raise PublishError(f"service-account key not found: {path}")
+    return path
+
+
+def resolve_bucket(arg: str | None, credentials_path: str) -> str:
+    bucket = arg or os.environ.get("WORDFINDER_STORAGE_BUCKET")
+    if bucket:
+        return bucket
+    try:
+        with open(credentials_path, encoding="utf-8") as f:
+            project_id = json.load(f).get("project_id")
+    except (OSError, ValueError):
+        project_id = None
+    if not project_id:
+        raise PublishError("cannot read project_id from the key; pass --bucket NAME")
+    return f"{project_id}.firebasestorage.app"
+
+
+def upload(uploader, packs: list[dict], doc: dict, force: bool) -> str:
+    """Packs first, the Firestore manifest last (the app only sees packs that are already in Storage).
+    Returns "published" or "already published"; raises PublishError when it refuses."""
+    version = doc["version"]
+    remote = uploader.read_manifest()
+    if remote:
+        remote_version = int(remote.get("version", 0))
+        if remote_version > version:
+            raise PublishError(f"Firestore has content version {remote_version}, newer than local {version}. "
+                               "Versions never go down: pull the latest Content/ and run `wordgen build`.")
+        if remote_version == version:
+            same = sorted((p.get("lang"), p.get("sha256")) for p in remote.get("packs", [])) == \
+                   sorted((p["lang"], p["sha256"]) for p in packs)
+            if same and not force:
+                return "already published"
+            if not same and not force:
+                raise PublishError(f"version {version} is already published with different packs. Change Content/, "
+                                   "run `wordgen build` (it bumps the version) and commit; or pass --force.")
+    to_upload = []
+    for p in packs:
+        existing = uploader.existing_pack(p["path"])
+        if existing is None:
+            to_upload.append(p)
+        elif existing != p["data"]:
+            if not force:
+                raise PublishError(f"{p['path']} already exists with different bytes; pack paths are immutable. "
+                                   "Run `wordgen build` for a new version, or pass --force.")
+            to_upload.append(p)
+        else:
+            print(f"  {p['path']}: already in Storage (same bytes)")
+    for p in to_upload:
+        uploader.upload_pack(p["path"], p["data"])
+        print(f"  uploaded {p['path']} ({p['bytes']:,} bytes)")
+    uploader.write_manifest(doc)
+    print(f"  wrote Firestore {'/'.join(MANIFEST_DOC)} (version {version})")
+    return "published"
+
+
+def publish(args, uploader_factory=None) -> int:
+    errors, warnings = check(args.baseline or None, quiet=True)
+    if not report(errors, warnings, quiet=True):
+        print("publish stopped: fix the errors first")
+        return 1
+    fresh, manifest = manifest_is_fresh()
+    if not fresh:
+        print("publish stopped: Content/manifest.json is stale for Content/*.csv. "
+              "Run `python3 Tools/wordgen/wordgen.py build`, commit, then publish.")
+        return 1
+    version = int(manifest["version"])
+    if not args.dry_run:
+        try:
+            dirty = subprocess.run(["git", "-C", ROOT, "status", "--porcelain", "--", CONTENT, DB_PATH, CONTENT_VERSION],
+                                   capture_output=True, text=True, check=True).stdout.strip()
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            dirty = ""
+        if dirty:
+            print("warning: Content/ or the bundled database has uncommitted changes; commit before publishing "
+                  "so the published version matches git")
+    try:
+        credentials_path = bucket = None
+        if not args.dry_run:
+            credentials_path = resolve_credentials(args.credentials)
+            bucket = resolve_bucket(args.bucket, credentials_path)
+        packs = build_packs(version)
+        doc = manifest_doc(version, args.min_app_build, packs)
+        out = os.path.abspath(args.out or PUBLISH_OUT)
+        paths = write_publish_output(out, packs, doc)
+        print(f"content version {version}, minAppBuild {args.min_app_build}; wrote {os.path.relpath(out, ROOT)}/:")
+        for p, path in zip(packs, paths):
+            print(f"  {p['path']}  {p['bytes']:,} bytes  {p['count']} live words  sha256 {p['sha256']}")
+        print(f"  {os.path.relpath(paths[-1], ROOT)}")
+        if args.dry_run:
+            print("dry run: nothing uploaded")
+            return 0
+        print(f"publishing to bucket {bucket} and Firestore {'/'.join(MANIFEST_DOC)}")
+        uploader = (uploader_factory or FirebaseUploader)(credentials_path, bucket)
+        result = upload(uploader, packs, doc, args.force)
+    except PublishError as e:
+        print("publish stopped:", e)
+        return 1
+    print(f"version {version}: {result}" + (" (nothing changed)" if result == "already published" else ""))
+    return 0
+
+
+def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["check", "build", "verify", "stats"])
+    parser.add_argument("command", choices=["check", "build", "verify", "stats", "publish"])
     parser.add_argument("--baseline", default="HEAD",
                         help="git ref whose Content/*.csv (or Words.db) the ids are checked against; '' to skip")
-    args = parser.parse_args()
+    pub = parser.add_argument_group("publish")
+    pub.add_argument("--dry-run", action="store_true", help="write the packs and manifest locally, upload nothing")
+    pub.add_argument("--out", help="output folder for the packs (default build/publish/)")
+    pub.add_argument("--min-app-build", type=int, default=DEFAULT_MIN_APP_BUILD,
+                     help=f"oldest CFBundleVersion that may apply the packs (default {DEFAULT_MIN_APP_BUILD})")
+    pub.add_argument("--credentials", help="service-account key JSON (else $GOOGLE_APPLICATION_CREDENTIALS)")
+    pub.add_argument("--bucket", help="Storage bucket (else $WORDFINDER_STORAGE_BUCKET, else <project_id>.firebasestorage.app)")
+    pub.add_argument("--force", action="store_true",
+                     help="re-upload even if this version is already published or a pack path holds other bytes")
+    return parser
+
+
+def main() -> int:
+    args = make_parser().parse_args()
     if args.command == "check":
         errors, warnings = check(args.baseline or None)
         return 0 if report(errors, warnings) else 1
-    return {"build": build, "verify": verify, "stats": print_stats}[args.command](args)
+    return {"build": build, "verify": verify, "stats": print_stats, "publish": publish}[args.command](args)
 
 
 if __name__ == "__main__":

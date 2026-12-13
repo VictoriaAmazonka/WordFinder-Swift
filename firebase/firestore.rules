@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// WordFinder Firestore rules. Deploy: firebase deploy --only firestore:rules
+// Tests: firebase/tests/rules.test.mjs (see Docs/Firebase.md).
+//
+// Phase 4: content/manifest is public read; only the Admin SDK (wordgen publish) writes it,
+// and the Admin SDK bypasses these rules. Clients never write anything here.
+// Later phases add their own matches (players/{uid} and leaderboards in Phase 6, daily/{n} in Phase 7).
+// Anything not matched below is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /content/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

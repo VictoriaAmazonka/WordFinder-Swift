@@ -3163,6 +3163,74 @@
         }
       }
     },
+    "Shell.Home.NewWordsDismiss" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрити"
+          }
+        }
+      }
+    },
+    "Shell.Home.NewWordsIncluded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Included in your Premium. No app update needed."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уже у вашому Premium. Оновлювати застосунок не треба."
+          }
+        }
+      }
+    },
+    "Shell.Home.NewWordsText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fresh clues arrived. No app update needed."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Свіжі загадки вже тут. Оновлювати застосунок не треба."
+          }
+        }
+      }
+    },
+    "Shell.Home.NewWordsTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d new words added"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Додано нових слів: %d"
+          }
+        }
+      }
+    },
     "Shell.Home.QuickPlay" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3346,6 +3414,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Синхронізація iCloud"
+          }
+        }
+      }
+    },
+    "Shell.Me.NewWordsThisMonth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d new words added this month, included"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нових слів цього місяця: %d, уже включено"
           }
         }
       }
