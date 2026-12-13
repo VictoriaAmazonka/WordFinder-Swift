@@ -53,7 +53,8 @@ Code: `WordFinder/Services/Firebase/` (`FirebaseBootstrap`, `FirebaseAnalyticsSe
 2. Dependency rule: **Up to Next Major Version** from `12.0.0` (use the latest 12.x offered).
 3. Add these products to the **WordFinder** app target only (not the test target):
    `FirebaseCore`, `FirebaseAnalytics`, `FirebaseCrashlytics`, `FirebaseAuth`, `FirebaseFirestore`,
-   `FirebaseAppCheck`, `FirebaseStorage`.
+   `FirebaseAppCheck`, `FirebaseStorage`, and (Phase 8) `FirebaseRemoteConfig`. Phase 8 also adds Google Mobile Ads
+   and UMP (`Docs/AdMob.md`).
 4. Build Settings → Other Linker Flags: add `-ObjC` (required by Firebase Analytics).
 5. Commit `project.pbxproj` and `WordFinderApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
 
@@ -95,8 +96,8 @@ Tracking: **No**. For every type below: **Not linked to the user's identity**, *
 Phase 6 adds the rating nickname and results: add **User Content → Other User Content** (nickname) and
 **Usage Data → Product Interaction / Gameplay Content** (scores on public boards), both *linked* to the anonymous
 user id (they are stored under it), *not used for tracking*, purpose **App Functionality**. Players can delete them in
-Me → Rating → Delete my rating data. Revisit when Phase 8 adds ads (Advertising Data,
-Device ID for third-party advertising, tracking = Yes if ATT is granted).
+Me → Rating → Delete my rating data. Phase 8 (ads) adds Advertising Data, the IDFA for third-party advertising and
+tracking = Yes: see `Docs/AdMob.md` → "App Store Connect → App Privacy".
 
 Privacy policy: mention Google Firebase (Analytics, Crashlytics, Authentication) as a processor.
 

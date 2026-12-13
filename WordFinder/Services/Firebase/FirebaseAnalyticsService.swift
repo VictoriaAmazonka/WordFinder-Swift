@@ -18,6 +18,9 @@ struct FirebaseAnalyticsService: AnalyticsService {
         if let isPro = event.revealedIsPro {
             Analytics.setUserProperty(isPro ? "1" : "0", forName: "is_pro")
         }
+        if case .adsGroup(let holdout) = event {
+            Analytics.setUserProperty(holdout ? "1" : "0", forName: "ads_holdout")
+        }
         #endif
 
         #if canImport(FirebaseCrashlytics)

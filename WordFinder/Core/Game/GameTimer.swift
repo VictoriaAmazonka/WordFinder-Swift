@@ -51,6 +51,15 @@ final class GameTimer {
         reconcile()
     }
 
+    /// "+30 s" after the clock ran out (Phase 8): adds time and runs again (pauses still apply).
+    func extend(by seconds: Int) {
+        guard !isFreeplay, seconds > 0 else { return }
+        secondsLeft += seconds
+        pendingPenalty = 0
+        isStarted = true
+        reconcile()
+    }
+
     /// Applied on the next tick, like the MAUI app.
     func addPenalty(seconds: Int) {
         pendingPenalty += seconds

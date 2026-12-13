@@ -8,6 +8,8 @@ import Foundation
 /// `-wfFakeLeaderboard YES` uses the fake boards on other screens too (e.g. the Game over rank row, Me).
 /// Daily (Phase 7): `-wfScreen daily` (fake daily board) with `-wfDaily fresh|done|streak` for a fake history
 /// (also on `home`); `-wfScreen dailyGame` plays today's puzzle.
+/// Ads (Phase 8): `-wfFakeAds YES` uses a fake ad that is always loaded (Out-of-hints video button, "+30 s");
+/// `-wfScreen extraTime` (the "+30 s" offer), `-wfScreen trackingExplainer` (the tracking explainer on Game over).
 enum DebugLaunch {
     enum Screen: String {
         case home, daily, words, me, game, gameOver, paywall, howToPlay
@@ -21,6 +23,10 @@ enum DebugLaunch {
         case leaderboard
         /// Today's Daily Challenge, being played (Phase 7).
         case dailyGame
+        /// A 2-minute game with the "+30 s" offer open (Phase 8; add `-wfFakeAds YES` for a loaded fake ad).
+        case extraTime
+        /// Game over with the tracking explainer open (Phase 8).
+        case trackingExplainer
     }
 
     static var leaderboardMode: LeaderboardMode {

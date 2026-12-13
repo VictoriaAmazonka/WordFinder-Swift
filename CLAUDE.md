@@ -4,7 +4,8 @@ A word puzzle for iPhone/iPad: read a clue, find the hidden word as a connected 
 letter grid. English and Ukrainian. Version 2.0 is a native SwiftUI rewrite of the .NET MAUI app
 (MAUI source is in git history before commit `dc61767`).
 
-- iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6. Only third-party package: Firebase (SPM, `firebase-ios-sdk` 13.x).
+- iOS 17+, SwiftUI, Observation, StoreKit 2, Swift 6. Third-party packages: Firebase (SPM, `firebase-ios-sdk` 13.x) and, since
+  Phase 8, Google Mobile Ads 13.x + Google UMP 3.x (AdMob; setup in `Docs/AdMob.md`; real App ID in Release only, test ad units only in git).
   Firebase stays off unless `GoogleService-Info.plist` is in `WordFinder/Resources/` (gitignored); setup in `Docs/Firebase.md`.
 - Bundle ID `com.seniuk.wordfinder`, product ID `com.seniuk.wordfinder.premium` (one non-consumable).
 - Work happens on branch `swift-rewrite`; `main` is the PR target.
@@ -29,6 +30,9 @@ for the fake boards on other screens (Game over rank row with `-wfScreen gameOve
 Daily: `-wfScreen daily` (fake daily board) or `-wfScreen dailyGame` (plays today's puzzle); `-wfDaily fresh|done|streak` fakes
 a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the ring burst; streak: done + a freeze, add
 `-IsPro '<true/>'`), also on `-wfScreen home`. Screenshots in Ukrainian: `-AppleLanguages '(uk)' -AppleLocale uk_UA -Language 1`.
+Ads: `-wfFakeAds YES` (fake ad, always loaded, no SDK/consent; add `-Ads.Holdout '<false/>'`) shows the Out-of-hints video
+button with `-wfScreen outOfHints`; `-wfScreen extraTime` (the "+30 s" offer), `-wfScreen trackingExplainer` (Game over + the
+tracking explainer). Without `-wfFakeAds` the simulator runs the real SDK with Google's test ads and UMP's demo messages.
 
 ## Layout
 
@@ -42,12 +46,14 @@ a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the rin
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics`, `RemoteContentService` (new words from Firebase) |
 | `WordFinder/Services/Daily` | `DailyService` (today's puzzle, results, streak and freeze, reminders), `DailyReminders` (plan + `UNUserNotificationCenter`) |
+| `WordFinder/Services/Ads` | `AdService` (SDK boundary) + consent/tracking/config protocols, `AdPolicy` (pacing, caps, holdout), `AdsController` (`app.ads`), `AdMobAdService` (+ `UMPConsentProvider`, `SystemTrackingAuthorizer`, DEBUG `DebugAdService`) |
+| `Config/WordFinder-Info.plist` | Info.plist keys merged into the generated one: `GADApplicationIdentifier`, ad unit IDs (from `ADMOB_*` build settings), `SKAdNetworkItems` |
 | `WordFinder/Services/Leaderboard` | `LeaderboardService` (submit, boards, nickname, delete), `LeaderboardSource` protocol and models, `NicknamePolicy` (format + EN/UK profanity), `DebugLeaderboardSource` (DEBUG fake boards) |
-| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily (screen, share card, archive and daily board sheets), Words, HowToPlay, Leaderboard (board sheet, nickname picker, Game over rank row) |
+| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily (screen, share card, archive and daily board sheets), Ads ("+30 s" offer, tracking explainer), Words, HowToPlay, Leaderboard (board sheet, nickname picker, Game over rank row) |
 | `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`, `Motion+Leaderboard.swift`, `Motion+Daily.swift`), `Components/`, `DesignSystemGallery.swift` |
-| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs), `FirebaseLeaderboardSource` (boards, nickname, callables over HTTPS), `FirebaseDailySource` (`daily/{n}`) |
+| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs), `FirebaseLeaderboardSource` (boards, nickname, callables over HTTPS), `FirebaseDailySource` (`daily/{n}`), `FirebaseAdConfigSource` (Remote Config ad switches) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk), `Profanity.json` + `Handles.json` (copies of `functions/data/`) |
-| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard, Daily tests |
+| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard, Daily, Ads tests |
 | `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
 | `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish`, `daily` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
 | `firebase/`, `firebase.json` | Firestore and Storage security rules, Firestore indexes, emulator rules tests (`firebase/tests`) |
@@ -93,6 +99,13 @@ a history (fresh: 4-day streak, today open; done: today 4/5 in 1:42 with the rin
   never rewritten without `--force`; publish before changing the pool (a pool change reshuffles unpublished days).
   `UserDefaults` keys `Daily.Results`, `Daily.Frozen`, `Daily.Published`, `Daily.Reminder`, `Daily.PermissionAsked`
   (`DailyService.Keys`) are stored: never rename them. Boards are `daily-{n}-{lang}`: one per day and word language (each language has its own five words).
+- **Ads** (Phase 8): Premium players never start the ad SDK or send an ad request (`AdsController` checks `isPro` on every
+  call and waits for StoreKit's first entitlement check). Real ad unit IDs never go in git (only Google's test units; release
+  builds pass `ADMOB_REWARDED_UNIT` / `ADMOB_INTERSTITIAL_UNIT`). The real App ID is in the Release build settings only (Debug uses
+  Google's test App ID). `UserDefaults` keys `Ads.Holdout`, `Ads.GamesFinished`, `Ads.GamesSinceInterstitial`,
+  `Ads.LastInterstitialAt`, `Ads.RewardedHints`, `Ads.RewardedHintsDate`, `Ads.TrackingAsked` (`AdPolicy.Key`) are stored:
+  never rename them. `AdPlacement` raw values (`out_of_hints`, `extra_time`, `between_games`) and the Remote Config names
+  `ads_enabled`, `interstitial_every_n_games`, `rewarded_daily_cap` are analytics/console contracts: never rename them.
 - **Game setup** (Phase 5) is stored under `GameSetup.Category` (absent = all words), `GameSetup.Difficulty`,
   `GameSetup.Grid` and `GameSetup.LastMode` (`AppSettings.SetupKey`): never rename them.
 
@@ -373,7 +386,36 @@ Original plan:
 - Local notifications: "Daily is ready", "Keep your 7-day streak". Ask permission after the 2nd daily.
 - **Done when:** two devices on the same day get identical grids and compare on one board.
 
-### Phase 8: Rewarded and interstitial ads (≈1.5 weeks) → release 2.4
+### Phase 8: Rewarded and interstitial ads (≈1.5 weeks) → release 2.4 — done in code (needs the AdMob console steps in `Docs/AdMob.md`)
+Result: Google Mobile Ads 13.13 + UMP 3.1 via SPM (and `FirebaseRemoteConfig`), behind `AdService`; `app.ads` (`AdsController`)
+does consent (UMP on every foreground, before the SDK starts), the SDK start (once, never for Premium, never before
+StoreKit's first entitlement check), one preloaded rewarded and one interstitial ad, and all offers. Out-of-hints sheet:
+"Watch a short video for +1 hint" (mockup: `surfaceRaised` 52 pt button, play icon) only while an ad is loaded and the daily
+cap allows; the reward hint is used at once and caps the word at ★★. "+30 s": a timed game that runs out within 10 words of
+an earlier best (not beaten) pauses on `.timeUp` and shows `ExtraTimeSheet` (once per game); closing it ends the game.
+Interstitials when leaving Game over (close, swipe back, Play again). ATT: `TrackingExplainerSheet` (one Continue button, then
+the system prompt) when leaving Game over after the 2nd game. Info.plist: `Config/WordFinder-Info.plist` (merged with the
+generated one), `NSUserTrackingUsageDescription` en + uk (`InfoPlist.xcstrings`). Open: real ad unit IDs (the AdMob App ID is set for Release), UMP
+GDPR message, Firebase link, Remote Config parameters, App Privacy label, the TestFlight checks (`Docs/AdMob.md`).
+Conventions from Phase 8:
+- The game never imports the SDK: views call `app.ads` (`canOfferRewardedHint`, `canOfferExtraTime`, `showRewarded`,
+  `showInterstitialIfDue`, `offerShown`); `GameEngine` stays ad-free (`offersExtraTime` closure, `useRewardedHint()`,
+  `extendTime(seconds:)`, `isAwaitingExtraTime`/`isPlayable`).
+- Rewards are granted only in the SDK's reward callback (`onReward`); a dismissed or failed video grants nothing.
+  `HintPolicy.grantRewardedHint()` adds a hint spent as `Use.rewarded` (the stored daily count stays 0);
+  `RoundWord.rewardedHints` (counted in `hintsUsed`) don't lower stars but cap the word at ★★.
+- Pacing (`AdPolicy`): interstitial at most once every `interstitial_every_n_games` (3) finished Quick play games, ≥ 3 min
+  apart, from the 2nd session (`PaywallTriggers.sessionCount`), never after Daily, skipped once after a purchase prompt
+  (paywall sheet or Out-of-hints sheet) closed without a purchase/reward; rewarded hints ≤ `rewarded_daily_cap` (5) a day;
+  10 % no-ads holdout drawn once on the device. `ads_enabled = false` turns everything off.
+- The timer stays paused under `.dialog` for the whole offer + video (the sheets hold it; no new pause reason).
+- Games extended with "+30 s" (`GameResult.extraSeconds > 0`) keep their local best but are not sent to the global rating
+  (the server's time limits would refuse them); the offer says so.
+- Ads are non-personalized (`publisherPrivacyPersonalizationState = .disabled`) unless ATT is authorized.
+- Analytics: `ad_offer_shown(type, source)`, `ad_watched(type)`, `ad_reward_granted(source)`, `ad_failed(type, reason)`,
+  `ads_group(holdout)` + user property `ads_holdout`.
+- Strings in `App/L10n+Ads.swift` (`Ads.*`).
+Original plan:
 Ads earn from players who never buy, and "No ads" is one more Premium benefit (the paywall
 table already lists it). Premium players never see an ad, and nothing loads an ad SDK request for them.
 - **Google AdMob** via SPM (same Google/Firebase account; link AdMob to the Firebase project so

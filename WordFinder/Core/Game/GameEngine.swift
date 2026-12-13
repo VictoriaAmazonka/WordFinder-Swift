@@ -25,8 +25,10 @@ struct WordOutcome: Equatable {
     let path: [Int]
     /// The board's letters, row-major.
     let letters: [String]
+    /// Of `hintsUsed`, hints earned with a rewarded video (they cap the word at ★★).
+    var rewardedHints = 0
 
-    var stars: Int { RoundWord(word: word, hintsUsed: hintsUsed, isSolved: isSolved).stars }
+    var stars: Int { RoundWord(word: word, hintsUsed: hintsUsed, isSolved: isSolved, rewardedHints: rewardedHints).stars }
 }
 
 /// Something the UI should react to (sound, haptics, animation). Sent synchronously, after the
@@ -45,6 +47,9 @@ enum GameEvent: Equatable {
     /// No hint was given. `daily`: the free daily allowance is used up (show the Out-of-hints sheet);
     /// otherwise only this word's allowance is.
     case hintsExhausted(daily: Bool)
+    /// A timed game ran out of time close to the best (`previousBest`): the "+30 s" video may be offered.
+    /// Play is paused until `extendTime(seconds:)` or `endGame()`.
+    case timeUp(previousBest: Int)
 }
 
 struct Tile: Identifiable, Equatable {
@@ -93,12 +98,21 @@ final class GameEngine {
     let daily: DailyPuzzle?
     /// Daily: seconds added by hints (the clock counts up, so a hint costs time instead of taking it).
     private(set) var penaltySeconds = 0
+    /// Hints earned with a rewarded video and spent on the current word.
+    private(set) var rewardedHintsThisWord = 0
+    /// The clock ran out and "+30 s" is offered: input is ignored until `extendTime` or `endGame` (Phase 8).
+    private(set) var isAwaitingExtraTime = false
+    /// Seconds added by "+30 s" videos this game (offered once per game).
+    private(set) var extraSeconds = 0
 
     let timer: GameTimer
     let hints: HintPolicy
 
     /// Called synchronously after the state change it describes.
     @ObservationIgnored var onEvent: ((GameEvent) -> Void)?
+    /// Asked when a timed game runs out of time (mode, score, previous best): true pauses the game and
+    /// sends `.timeUp` instead of ending it. `nil` (default) always ends the game. Never asked for Daily.
+    @ObservationIgnored var offersExtraTime: ((GameMode, Int, Int?) -> Bool)?
 
     @ObservationIgnored private let data: any GameDataSource
     @ObservationIgnored private let isPro: () -> Bool
@@ -129,12 +143,14 @@ final class GameEngine {
                                          gridSize: self.setup.grid.side,
                                          rng: SystemRandomNumberGenerator())
         tiles = blank.map(Tile.init)
-        timer.onTimeOver = { [weak self] in self?.endGame() }
+        timer.onTimeOver = { [weak self] in self?.timeRanOut() }
     }
 
     // MARK: - State
 
     var isOver: Bool { result != nil }
+    /// Player input is accepted (not over, not waiting on the "+30 s" offer).
+    var isPlayable: Bool { result == nil && !isAwaitingExtraTime }
     /// Hints left for the current word.
     var hintsLeft: Int { hints.hintsLeft }
     var secondsLeft: Int { timer.secondsLeft }
@@ -179,6 +195,8 @@ final class GameEngine {
         result = nil
         roundWords = []
         penaltySeconds = 0
+        extraSeconds = 0
+        isAwaitingExtraTime = false
         nextWord()
         guard !isOver else { return }
         timer.start(seconds: mode.seconds)
@@ -208,6 +226,7 @@ final class GameEngine {
         slots = []
         hintedTile = nil
         hintsUsedThisWord = 0
+        rewardedHintsThisWord = 0
         isCurrentWordTouched = false
         let noise = data.randomWords(count: gridSize).map(\.word)
         tiles = makeBoard(word.word, noise, data.language, gridSize).map(Tile.init)
@@ -219,14 +238,16 @@ final class GameEngine {
     /// player started it (selected a letter or used a hint); an untouched word was never really played.
     func endGame() {
         guard result == nil else { return }
+        isAwaitingExtraTime = false
         timer.stop()
         if isCurrentWordTouched, !guessWord.word.isEmpty {
-            roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false))
+            roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false,
+                                        rewardedHints: rewardedHintsThisWord))
             isCurrentWordTouched = false
         }
         let elapsed: Int
         if let total = mode.seconds {
-            elapsed = max(0, total - timer.secondsLeft)
+            elapsed = max(0, total + extraSeconds - timer.secondsLeft)
         } else {
             elapsed = timer.elapsedSeconds + penaltySeconds
         }
@@ -238,14 +259,43 @@ final class GameEngine {
             data.addScore(score, duration: mode.storedDuration)
         }
         result = GameResult(score: score, mode: mode, previousBest: previousBest,
-                            words: roundWords, elapsedSeconds: elapsed)
+                            words: roundWords, elapsedSeconds: elapsed, extraSeconds: extraSeconds)
+    }
+
+    /// The timed clock reached 0: offer "+30 s" once per game when `offersExtraTime` agrees, else end.
+    private func timeRanOut() {
+        guard result == nil else { return }
+        if extraSeconds == 0, daily == nil, mode.isTimed, let offersExtraTime {
+            let best = data.bestScore(duration: mode.storedDuration)
+            if offersExtraTime(mode, score, best) {
+                isAwaitingExtraTime = true
+                onEvent?(.timeUp(previousBest: best ?? 0))
+                return
+            }
+        }
+        endGame()
+    }
+
+    /// The "+30 s" reward: the clock runs again for `seconds` (only while `.timeUp` is pending).
+    func extendTime(seconds: Int) {
+        guard isAwaitingExtraTime, result == nil, seconds > 0 else { return }
+        isAwaitingExtraTime = false
+        extraSeconds += seconds
+        timer.extend(by: seconds)
+    }
+
+    /// The reward callback of a "+1 hint" video: grants the hint and uses it at once (the player had tapped Hint).
+    func useRewardedHint() {
+        guard isPlayable else { return }
+        hints.grantRewardedHint()
+        hint()
     }
 
     // MARK: - Player actions
 
     /// Tap: selects the tile (fills the first gap or appends) or removes it, leaving a gap.
     func tapTile(at index: Int) {
-        guard !isOver, tiles.indices.contains(index) else { return }
+        guard isPlayable, tiles.indices.contains(index) else { return }
         guard toggle(index) else { return }
         checkAnswer()
     }
@@ -254,7 +304,7 @@ final class GameEngine {
     /// moving back onto the previous tile of the path removes the last one. Returns true if the answer changed.
     @discardableResult
     func extendPath(to index: Int) -> Bool {
-        guard !isOver, tiles.indices.contains(index) else { return false }
+        guard isPlayable, tiles.indices.contains(index) else { return false }
         let path = selectedPath
         if path.last == index { return false }
         if path.count >= 2, path[path.count - 2] == index, let last = path.last {
@@ -283,7 +333,7 @@ final class GameEngine {
     /// Removes wrong letters and highlights the next correct tile (it is not placed for the player).
     /// If that tile is already highlighted, it pulses again and nothing is spent.
     func hint() {
-        guard !isOver else { return }
+        guard isPlayable else { return }
         let position = firstEmptyPosition
         if wrongLetterSlots().isEmpty, let hinted = hintedTile, !tiles[hinted].isChecked,
            position < targetLetters.count, tiles[hinted].letter == targetLetters[position] {
@@ -299,6 +349,8 @@ final class GameEngine {
             return
         case .granted:
             break
+        case .rewarded:
+            rewardedHintsThisWord += 1
         }
         hintsUsedThisWord += 1
         isCurrentWordTouched = true
@@ -317,10 +369,11 @@ final class GameEngine {
 
     /// Skips to the next word at once; `.wordSkipped` carries the answer path so the view can show it.
     func skipWord() {
-        guard !isOver else { return }
+        guard isPlayable else { return }
         let outcome = WordOutcome(word: guessWord.word, isSolved: false, hintsUsed: hintsUsedThisWord,
-                                  path: answerPath, letters: tiles.map(\.letter))
-        roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false))
+                                  path: answerPath, letters: tiles.map(\.letter), rewardedHints: rewardedHintsThisWord)
+        roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: false,
+                                    rewardedHints: rewardedHintsThisWord))
         isCurrentWordTouched = false
         onEvent?(.wordSkipped(outcome))
         guard !isOver else { return }
@@ -328,12 +381,12 @@ final class GameEngine {
     }
 
     func removeLastLetter() {
-        guard !isOver, let last = selectedPath.last else { return }
+        guard isPlayable, let last = selectedPath.last else { return }
         toggle(last)
     }
 
     func clearAnswer() {
-        guard !isOver else { return }
+        guard isPlayable else { return }
         for index in selectedPath.reversed() { toggle(index) }
         slots = []
     }
@@ -357,6 +410,7 @@ final class GameEngine {
         slots = []
         hintedTile = nil
         hintsUsedThisWord = 0
+        rewardedHintsThisWord = 0
         isCurrentWordTouched = false
         tiles = daily.board(at: index).map(Tile.init)
         hints.prepare(forWordLength: guessWord.word.count)
@@ -397,8 +451,9 @@ final class GameEngine {
             score += 1
             data.setAnswered(wordId: guessWord.id, true)
             let outcome = WordOutcome(word: guessWord.word, isSolved: true, hintsUsed: hintsUsedThisWord,
-                                      path: selectedPath, letters: tiles.map(\.letter))
-            roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: true))
+                                      path: selectedPath, letters: tiles.map(\.letter), rewardedHints: rewardedHintsThisWord)
+            roundWords.append(RoundWord(word: guessWord.word, hintsUsed: hintsUsedThisWord, isSolved: true,
+                                        rewardedHints: rewardedHintsThisWord))
             isCurrentWordTouched = false
             onEvent?(.correctWord(outcome))
             guard !isOver else { return }

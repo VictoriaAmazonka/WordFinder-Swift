@@ -91,7 +91,8 @@ final class LeaderboardService {
     /// or offline: nothing happens. Never blocks the game; Game over reads `latest`.
     @discardableResult
     func submitIfEligible(_ result: GameResult, language: Language) -> Task<Void, Never>? {
-        guard let source, let mode = LeaderboardMode(result.mode), result.score > 0 else { return nil }
+        // Games extended with a "+30 s" video (Phase 8) are not rated: the server's time limits would refuse them.
+        guard let source, let mode = LeaderboardMode(result.mode), result.score > 0, result.extraSeconds == 0 else { return nil }
         guard isOnline() else {
             log.info("Offline: result not submitted")
             return nil

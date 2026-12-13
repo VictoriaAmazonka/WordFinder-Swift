@@ -2,15 +2,18 @@ import SwiftUI
 
 /// Out-of-hints sheet (OutOfHints.dc.html), shown inside `.wfSheet` (the container draws the
 /// grabber, `surface` background, top radius and side padding). GameView presents it when the free
-/// daily hints are used up and logs `paywall_shown`; this view only offers Premium or "keep trying".
-/// The "Watch a short video for +1 hint" button stays hidden until rewarded ads ship (Phase 8).
+/// daily hints are used up and logs `paywall_shown`; this view offers Premium, a rewarded video for +1 hint
+/// (Phase 8: only while an ad is loaded and today's rewarded cap allows it) or "keep trying".
 struct OutOfHintsSheet: View {
-    /// Close the sheet and keep playing without a hint (also called after a successful purchase).
+    /// The rewarded video's reward callback: grant and use the hint. Called only from the SDK callback.
+    var onRewardedHint: () -> Void = {}
+    /// Close the sheet and keep playing without a hint (also called after a successful purchase or a video).
     let onKeepTrying: () -> Void
 
     @Environment(AppModel.self) private var app
 
     @State private var totalWords: Int?
+    @State private var isWatching = false
 
     var body: some View {
         let store = app.store
@@ -18,12 +21,16 @@ struct OutOfHintsSheet: View {
             header
             premiumCard(store)
                 .padding(.top, 22)
+            if app.ads.canOfferRewardedHint || isWatching {
+                videoButton
+                    .padding(.top, 12)
+            }
             Button(L10n.outOfHintsKeepTrying) {
                 app.feedback.tap()
                 onKeepTrying()
             }
-            .buttonStyle(KeepTryingButtonStyle())
-            .padding(.top, 10)
+            .buttonStyle(SheetTextButtonStyle())
+            .padding(.top, app.ads.canOfferRewardedHint || isWatching ? 6 : 10)
         }
         .padding(.bottom, 4)
         .task {
@@ -38,6 +45,31 @@ struct OutOfHintsSheet: View {
     }
 
     // MARK: - Sections
+
+    /// "Watch a short video for +1 hint" (mockup: `surfaceRaised`, 52 pt, play icon in `textSecondary`).
+    private var videoButton: some View {
+        Button {
+            app.feedback.tap()
+            isWatching = true
+            app.ads.showRewarded(.outOfHints, onReward: onRewardedHint) { rewarded in
+                isWatching = false
+                if rewarded { onKeepTrying() }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "play.rectangle")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Ink.textSecondary)
+                    .accessibilityHidden(true)
+                Text(L10n.adsWatchForHint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .buttonStyle(.secondary)
+        .disabled(isWatching)
+        .onAppear { app.ads.offerShown(.rewarded, .outOfHints) }
+    }
 
     private var header: some View {
         HStack(spacing: 14) {
@@ -146,8 +178,8 @@ struct OutOfHintsSheet: View {
     }
 }
 
-/// Plain muted text button, 44 pt tall ("Keep trying without a hint").
-private struct KeepTryingButtonStyle: ButtonStyle {
+/// Plain muted text button, 44 pt tall ("Keep trying without a hint", "See results").
+struct SheetTextButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .textStyle(.buttonSmall)

@@ -23,6 +23,9 @@ struct GameOverView: View {
     @State private var isWordListExpanded = false
 
     @State private var shareImage: Image?
+    /// Phase 8: the tracking explainer, then the navigation that was waiting for it.
+    @State private var isShowingTrackingExplainer = false
+    @State private var pendingLeave: (() -> Void)?
 
 
     private var summary: GameOverSummary { GameOverSummary(result: result) }
@@ -42,7 +45,7 @@ struct GameOverView: View {
                     Spacer()
                     IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.gameOverClose, iconWeight: .bold) {
                         app.feedback.tap()
-                        router.popToRoot()
+                        leave { router.popToRoot() }
                     }
                 }
                 .frame(height: 44)
@@ -78,17 +81,50 @@ struct GameOverView: View {
             .padding(.horizontal, Ink.Space.screenFocused)
             .frame(maxWidth: 500)
         }
-        .onSwipeBack { router.popToRoot() }
+        .onSwipeBack { leave { router.popToRoot() } }
         .onAppear(perform: refresh)
         .onChange(of: isPro) { refresh() }
         .task { await celebrate() }
         .task { shareImage = GameOverShareCard.render(summary) }
+        .wfSheet(isPresented: $isShowingTrackingExplainer, onDismiss: {
+            // The button and a swipe down both lead to the system prompt.
+            Task {
+                await app.ads.requestTracking()
+                pendingLeave?()
+                pendingLeave = nil
+            }
+        }) {
+            TrackingExplainerSheet {
+                app.feedback.tap()
+                isShowingTrackingExplainer = false
+            }
+        }
+        #if DEBUG
+        .task {
+            if DebugLaunch.screen == .trackingExplainer {
+                try? await Task.sleep(for: .seconds(0.4))
+                isShowingTrackingExplainer = true
+            }
+        }
+        #endif
         .wfSheet(isPresented: $isShowingNoWords) {
             NoWordsLeftSheet(isPro: isPro) {
                 app.feedback.tap()
                 isShowingNoWords = false
             }
         }
+    }
+
+    /// Leaving Game over is the "between games" moment (Phase 8): the tracking explainer after the 2nd game,
+    /// else an interstitial when the pacing allows one; then `action` runs.
+    private func leave(_ action: @escaping () -> Void) {
+        guard !isShowingTrackingExplainer, !app.ads.isPresenting else { return }
+        if app.ads.isTrackingExplainerDue {
+            pendingLeave = action
+            isShowingTrackingExplainer = true
+            return
+        }
+        app.ads.showInterstitialIfDue(after: result.mode, completion: action)
     }
 
     // MARK: - Sections
@@ -192,7 +228,7 @@ struct GameOverView: View {
 
             Button(L10n.gameOverPlayAgainButton) {
                 app.feedback.tap()
-                router.startGame(result.mode)
+                leave { router.startGame(result.mode) }
             }
             .buttonStyle(.primary(size: .large))
         }

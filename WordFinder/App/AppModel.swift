@@ -17,6 +17,8 @@ final class AppModel {
     let leaderboard: LeaderboardService
     /// Daily Challenge and streaks (Phase 7).
     let daily: DailyService
+    /// Rewarded and interstitial ads (Phase 8); never active for Premium players.
+    let ads: AdsController
     let startupError: String?
 
     init(defaults: UserDefaults = .standard) {
@@ -70,6 +72,17 @@ final class AppModel {
         #if DEBUG
         if let state = UserDefaults.standard.string(forKey: "wfDaily") { daily.applyDebugState(state) }
         #endif
+        let paywallTriggers = self.paywallTriggers
+        var adPolicy = AdPolicy(defaults: defaults)
+        #if DEBUG
+        // `-wfFakeAds YES`: never in the holdout, so the fake offers always show.
+        if DebugAdService.isRequested { adPolicy = AdPolicy(defaults: defaults, percentile: { 99 }) }
+        #endif
+        ads = AdsController(service: AdStack.makeService(), consent: AdStack.makeConsent(),
+                            tracking: AdStack.makeTracking(), configSource: FirebaseAdConfigSource.makeIfAvailable(),
+                            policy: adPolicy, analytics: analytics,
+                            isPro: { store.isPro }, entitlementsChecked: { store.hasCheckedEntitlements },
+                            sessionCount: { paywallTriggers.sessionCount })
         analytics.track(.appLaunched(isPro: store.isPro))
 
         // Anonymous sign-in runs in the background; startup never waits for it.

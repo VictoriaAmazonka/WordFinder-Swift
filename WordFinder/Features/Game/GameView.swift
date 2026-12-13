@@ -22,6 +22,10 @@ struct GameView: View {
     @State private var isExitConfirmed = false
     @State private var isShowingHowTo = false
     @State private var isShowingOutOfHints = false
+    /// The Out-of-hints video earned its hint (then the sheet was no dismissed purchase prompt).
+    @State private var didEarnRewardedHint = false
+    /// "+30 s" offer (Phase 8): score and best when the clock ran out.
+    @State private var extraTimeOffer: ExtraTimeOffer?
 
     /// The solved word held on screen, or nil to show the live word.
     @State private var held: DisplayedWord?
@@ -44,6 +48,12 @@ struct GameView: View {
     @State private var slotRowWidth: CGFloat = 342
 
     private enum BoardMotion { case drop, slide }
+
+    private struct ExtraTimeOffer: Identifiable {
+        let id = UUID()
+        let score: Int
+        let best: Int
+    }
 
     private enum Toast: Equatable {
         case noHintsForWord
@@ -78,6 +88,7 @@ struct GameView: View {
         .onChange(of: engine?.result) { _, result in
             guard let result else { return }
             app.analytics.track(.gameFinished(mode: result.mode, score: result.score, isRecord: result.isRecord))
+            app.ads.gameFinished(result.mode)
             if let daily {
                 app.daily.record(result, puzzle: daily, leaderboard: app.leaderboard)
                 router.finishDaily()
@@ -117,8 +128,23 @@ struct GameView: View {
         .wfSheet(isPresented: $isShowingOutOfHints, onDismiss: {
             engine?.refreshHints()
             engine?.timer.resume(.dialog)
+            // Closed without buying or watching: no interstitial right after it (Phase 8).
+            if !didEarnRewardedHint, !app.store.isPro { app.ads.purchasePromptDismissed() }
+            didEarnRewardedHint = false
         }) {
-            OutOfHintsSheet { isShowingOutOfHints = false }
+            OutOfHintsSheet(onRewardedHint: {
+                didEarnRewardedHint = true
+                engine?.useRewardedHint()
+            }, onKeepTrying: { isShowingOutOfHints = false })
+        }
+        .wfSheet(item: $extraTimeOffer, onDismiss: {
+            // No reward (closed, skipped or failed video): the game ends now.
+            if engine?.isAwaitingExtraTime == true { engine?.endGame() }
+            engine?.timer.resume(.dialog)
+        }) { offer in
+            ExtraTimeSheet(score: offer.score, best: offer.best, onExtraTime: {
+                engine?.extendTime(seconds: AdPolicy.extraTimeSeconds)
+            }, onClose: { extraTimeOffer = nil })
         }
     }
 
@@ -540,6 +566,10 @@ struct GameView: View {
             hintCount += 1
         case .penalty:
             showPenalty()
+        case .timeUp(let best):
+            app.feedback.haptic()
+            engine.timer.pause(.dialog) // the "+30 s" clock stays still under the offer and the video
+            extraTimeOffer = ExtraTimeOffer(score: engine.score, best: best)
         case .hintsExhausted(let daily):
             app.analytics.track(.hintsExhausted(isPro: app.store.isPro))
             if daily && !app.store.isPro {
@@ -626,6 +656,12 @@ struct GameView: View {
             guard let engine else { return }
             handle(event, engine)
         }
+        if daily == nil {
+            let ads = app.ads
+            engine.offersExtraTime = { mode, score, best in
+                ads.canOfferExtraTime(mode: mode, score: score, previousBest: best)
+            }
+        }
         boardMotion = .drop
         self.engine = engine
         app.analytics.track(.gameStarted(mode: mode))
@@ -650,6 +686,10 @@ struct GameView: View {
     private func applyDebugState(_ engine: GameEngine) {
         if DebugLaunch.screen == .outOfHints {
             presentOutOfHints(engine)
+        }
+        if DebugLaunch.screen == .extraTime {
+            engine.timer.pause(.dialog)
+            extraTimeOffer = ExtraTimeOffer(score: 9, best: 12)
         }
         let state = UserDefaults.standard.string(forKey: "wfGameState")
         let path = engine.answerPath

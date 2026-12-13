@@ -34,7 +34,10 @@ struct AppShell: View {
         .onChange(of: router.tab, initial: true) { _, tab in
             visitedTabs.insert(tab)
         }
-        .sheet(item: $router.paywallSource) { source in
+        .sheet(item: $router.paywallSource, onDismiss: {
+            // No interstitial right after a purchase prompt that was closed without buying (Phase 8).
+            if !app.store.isPro { app.ads.purchasePromptDismissed() }
+        }) { source in
             PaywallView(source: source)
         }
         .sheet(item: $router.leaderboard) { request in
@@ -51,12 +54,16 @@ struct AppShell: View {
                 app.checkForNewWords()
                 app.daily.refreshDay()
                 Task { await app.daily.updateReminders() }
+                Task { await app.ads.prepare() }
             case .background:
                 app.paywallTriggers.sceneDidEnterBackground()
             default:
                 break
             }
         }
+        // Ads start only after StoreKit has confirmed the player is not Premium.
+        .onChange(of: app.store.hasCheckedEntitlements) { Task { await app.ads.prepare() } }
+        .onChange(of: app.store.isPro) { app.ads.premiumDidChange() }
         .onChange(of: router.path.isEmpty) { _, isHome in
             if isHome { showSoftPaywallIfDue() }
         }
@@ -141,12 +148,12 @@ struct AppShell: View {
             }
         case .words: router.tab = .words
         case .me: router.tab = .me
-        case .game, .outOfHints:
+        case .game, .outOfHints, .extraTime:
             if let grid = DebugLaunch.grid {
                 app.settings.gameSetup.grid = grid
             }
             router.startGame(.timed(minutes: 2))
-        case .gameOver:
+        case .gameOver, .trackingExplainer:
             router.tab = .play
             app.leaderboard.submitIfEligible(DebugLaunch.sampleResult, language: app.settings.language)
             router.path = [.gameOver(DebugLaunch.sampleResult)]

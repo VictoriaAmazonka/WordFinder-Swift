@@ -16,6 +16,193 @@
     "%@: %@" : {
       "shouldTranslate" : false
     },
+    "Ads.ExtraTime.Behind" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So close! Your best is %1$d, you have %2$d."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Майже! Ваш рекорд — %1$d, зараз — %2$d."
+          }
+        }
+      }
+    },
+    "Ads.ExtraTime.Note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Games with extra time don’t count in the rating."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ігри з додатковим часом не потрапляють у рейтинг."
+          }
+        }
+      }
+    },
+    "Ads.ExtraTime.SeeResults" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See results"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показати результати"
+          }
+        }
+      }
+    },
+    "Ads.ExtraTime.Tied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You matched your best (%d). One more word beats it."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ви повторили свій рекорд (%d). Ще одне слово — і новий."
+          }
+        }
+      }
+    },
+    "Ads.ExtraTime.Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time’s up!"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Час вийшов!"
+          }
+        }
+      }
+    },
+    "Ads.ExtraTime.Watch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch a short video for +%d s"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переглянути відео за +%d с"
+          }
+        }
+      }
+    },
+    "Ads.Tracking.Body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next, iOS asks whether ads may use your activity in other apps. You see the same number of ads either way; allowing only makes them more relevant."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Далі iOS запитає, чи може реклама враховувати вашу активність в інших застосунках. Кількість реклами від цього не зміниться, вона лише стане доречнішою."
+          }
+        }
+      }
+    },
+    "Ads.Tracking.Continue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продовжити"
+          }
+        }
+      }
+    },
+    "Ads.Tracking.Premium" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premium removes all ads."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Premium прибирає всю рекламу."
+          }
+        }
+      }
+    },
+    "Ads.Tracking.Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ads keep Word Finder free"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Реклама робить Word Finder безкоштовним"
+          }
+        }
+      }
+    },
+    "Ads.WatchForHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watch a short video for +1 hint"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переглянути коротке відео за +1 підказку"
+          }
+        }
+      }
+    },
     "AnsweredTotal" : {
       "extractionState" : "manual",
       "localizations" : {

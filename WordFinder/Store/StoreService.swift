@@ -33,6 +33,9 @@ final class StoreService {
     private(set) var isFounder: Bool
     private(set) var product: Product?
     private(set) var status: Status = .idle
+    /// True once StoreKit's current entitlements were read after launch. Ads wait for it, so a Premium player
+    /// whose `IsPro` flag is missing (new device) never sends an ad request (Phase 8).
+    private(set) var hasCheckedEntitlements = false
 
     var displayPrice: String? { product?.displayPrice }
     var isWorking: Bool { status == .purchasing || status == .loading }
@@ -55,6 +58,7 @@ final class StoreService {
         }
         Task {
             await refreshEntitlements()
+            hasCheckedEntitlements = true
             await loadProduct()
         }
     }

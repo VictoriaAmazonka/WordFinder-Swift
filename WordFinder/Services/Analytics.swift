@@ -41,6 +41,16 @@ enum AnalyticsEvent: Equatable {
     case streakFreezeUsed(number: Int)
     /// The notification permission prompt was answered (asked after the 2nd daily or from Me).
     case reminderPermission(granted: Bool)
+    /// Ads (Phase 8). An ad offer became visible (the "+1 hint" button, the "+30 s" offer, an interstitial about to show).
+    case adOfferShown(format: AdFormat, placement: AdPlacement)
+    /// A full-screen ad was shown and closed.
+    case adWatched(format: AdFormat)
+    /// The SDK's reward callback granted the reward.
+    case adRewardGranted(placement: AdPlacement)
+    /// An ad could not be loaded or presented.
+    case adFailed(format: AdFormat, reason: String)
+    /// Ads group of a free player (sent at launch): `holdout` = the 10 % no-ads group. Also the `ads_holdout` user property.
+    case adsGroup(holdout: Bool)
 
     var name: String {
         switch self {
@@ -72,6 +82,11 @@ enum AnalyticsEvent: Equatable {
         case .dailyShared: "daily_shared"
         case .streakFreezeUsed: "streak_freeze_used"
         case .reminderPermission: "reminder_permission"
+        case .adOfferShown: "ad_offer_shown"
+        case .adWatched: "ad_watched"
+        case .adRewardGranted: "ad_reward_granted"
+        case .adFailed: "ad_failed"
+        case .adsGroup: "ads_group"
         }
     }
 
@@ -99,6 +114,11 @@ enum AnalyticsEvent: Equatable {
         case .dailyShared(let number), .streakFreezeUsed(let number): ["number": "\(number)"]
         case .reminderPermission(let granted): ["granted": "\(granted)"]
         case .dailyScoreSubmitted(let accepted): ["mode": "daily", "accepted": "\(accepted)"]
+        case .adOfferShown(let format, let placement): ["type": format.rawValue, "source": placement.rawValue]
+        case .adWatched(let format): ["type": format.rawValue]
+        case .adRewardGranted(let placement): ["source": placement.rawValue]
+        case .adFailed(let format, let reason): ["type": format.rawValue, "reason": reason]
+        case .adsGroup(let holdout): ["holdout": "\(holdout)"]
         default: [:]
         }
     }
@@ -128,6 +148,12 @@ enum AnalyticsEvent: Equatable {
         case .dailyShared(let number), .streakFreezeUsed(let number): ["number": .int(number)]
         case .reminderPermission(let granted): ["granted": .bool(granted)]
         case .dailyScoreSubmitted(let accepted): ["mode": .string("daily"), "accepted": .bool(accepted)]
+        case .adOfferShown(let format, let placement):
+            ["type": .string(format.rawValue), "source": .string(placement.rawValue)]
+        case .adWatched(let format): ["type": .string(format.rawValue)]
+        case .adRewardGranted(let placement): ["source": .string(placement.rawValue)]
+        case .adFailed(let format, let reason): ["type": .string(format.rawValue), "reason": .string(String(reason.prefix(100)))]
+        case .adsGroup(let holdout): ["holdout": .bool(holdout)]
         default: [:]
         }
     }

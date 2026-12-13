@@ -20,6 +20,8 @@ final class HintPolicy {
     /// Result of asking for a hint.
     enum Use: Equatable {
         case granted
+        /// A hint earned with a rewarded video was spent (the daily count was already 0).
+        case rewarded
         /// This word's allowance is used up (daily hints may remain).
         case wordLimit
         /// Free player with no daily hints left.
@@ -37,6 +39,8 @@ final class HintPolicy {
 
     @ObservationIgnored private var wordLength = 0
     @ObservationIgnored private var usedThisWord = 0
+    /// Hints earned with a rewarded video and not spent yet (in memory: the game spends one at once).
+    @ObservationIgnored private var rewardedPending = 0
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let isPro: () -> Bool
     @ObservationIgnored private let now: () -> Date
@@ -77,15 +81,31 @@ final class HintPolicy {
 
     /// Recomputes `hintsLeft` (after a purchase or a new day).
     func refresh() {
-        hintsLeft = max(0, min(hintsLeftToday, perWordAllowance(forWordLength: wordLength) - usedThisWord))
+        let today = isPro() ? Int.max : hintsLeftToday + rewardedPending
+        hintsLeft = max(0, min(today, perWordAllowance(forWordLength: wordLength) - usedThisWord))
+    }
+
+    /// The reward callback of a "+1 hint" video (Phase 8): one extra hint, spent before nothing else is left.
+    func grantRewardedHint() {
+        rewardedPending += 1
+        refresh()
     }
 
     /// Spends one hint if this word and today allow it.
     func useHint() -> Use {
         refresh()
-        guard hintsLeft > 0 else { return isDailyExhausted ? .dailyLimit : .wordLimit }
+        guard hintsLeft > 0 else {
+            // This word's allowance comes first: a video hint couldn't be used on it anyway.
+            if usedThisWord >= perWordAllowance(forWordLength: wordLength) { return .wordLimit }
+            return isDailyExhausted && rewardedPending == 0 ? .dailyLimit : .wordLimit
+        }
         usedThisWord += 1
         if !isPro() {
+            if hintsLeftToday == 0, rewardedPending > 0 {
+                rewardedPending -= 1
+                refresh()
+                return .rewarded
+            }
             defaults.set(hintsLeftToday - 1, forKey: Key.hintsLeftToday)
         }
         refresh()

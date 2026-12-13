@@ -113,9 +113,16 @@ struct RoundWord: Hashable, Sendable {
     let hintsUsed: Int
     /// False when the player skipped the word or the game ended on it.
     let isSolved: Bool
+    /// Of `hintsUsed`, hints earned with a rewarded video (Phase 8).
+    var rewardedHints: Int = 0
 
     /// Stars per word: 0 hints = 3★, 1 hint = 2★, 2 or more = 1★. Unsolved words get 0.
-    var stars: Int { isSolved ? Self.stars(forHints: hintsUsed) : 0 }
+    /// Rewarded hints don't count, but a word solved with one gets ★★ at most.
+    var stars: Int {
+        guard isSolved else { return 0 }
+        let stars = Self.stars(forHints: hintsUsed - rewardedHints)
+        return rewardedHints > 0 ? min(2, stars) : stars
+    }
 
     static func stars(forHints hints: Int) -> Int { max(1, 3 - max(0, hints)) }
 }
@@ -130,6 +137,8 @@ struct GameResult: Hashable, Sendable {
     /// Seconds actually played (timed: mode length minus time left; freeplay: wall time without pauses;
     /// daily: wall time without pauses plus hint penalties).
     var elapsedSeconds: Int = 0
+    /// Seconds added by "+30 s" rewarded videos (Phase 8). Such games are not sent to the global rating.
+    var extraSeconds: Int = 0
 
     var bestScore: Int { max(previousBest ?? 0, score) }
     var isRecord: Bool { score > 0 && score > (previousBest ?? 0) }
