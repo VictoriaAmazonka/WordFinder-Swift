@@ -1,0 +1,133 @@
+import Foundation
+
+// Global rating (Phase 6). Board ids are built the same way as in functions/src/boards.ts:
+//   {mode}-{lang}-all  ·  {mode}-{lang}-week-YYYY-WW (ISO 8601 week, UTC)  ·  daily-{n} (Phase 7)
+
+/// Rated modes. Survival has boards in the scheme but stays "Soon" in the app, so it is not listed here yet.
+nonisolated enum LeaderboardMode: String, CaseIterable, Hashable, Sendable {
+    case timed2, timed5, timed10
+
+    init?(_ mode: GameMode) {
+        switch mode {
+        case .timed(2): self = .timed2
+        case .timed(5): self = .timed5
+        case .timed(10): self = .timed10
+        default: return nil
+        }
+    }
+
+    var minutes: Int {
+        switch self {
+        case .timed2: 2
+        case .timed5: 5
+        case .timed10: 10
+        }
+    }
+
+    var gameMode: GameMode { .timed(minutes: minutes) }
+}
+
+nonisolated enum LeaderboardPeriod: String, CaseIterable, Hashable, Sendable {
+    case week
+    case allTime = "all"
+}
+
+nonisolated extension Language {
+    /// Board language code (`en`, `uk`), shared with the functions.
+    var boardCode: String {
+        switch self {
+        case .english: "en"
+        case .ukrainian: "uk"
+        }
+    }
+}
+
+nonisolated struct LeaderboardBoard: Hashable, Sendable {
+    let mode: LeaderboardMode
+    let language: Language
+    let period: LeaderboardPeriod
+
+    /// The board's Firestore id for the week that contains `date` (weekly boards).
+    func id(at date: Date) -> String {
+        switch period {
+        case .allTime: "\(mode.rawValue)-\(language.boardCode)-all"
+        case .week: "\(mode.rawValue)-\(language.boardCode)-\(Self.weekPeriod(date))"
+        }
+    }
+
+    /// `week-YYYY-WW` with the ISO 8601 week-numbering year, in UTC (the functions use the same).
+    static func weekPeriod(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let parts = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+        return String(format: "week-%04d-%02d", parts.yearForWeekOfYear ?? 0, parts.weekOfYear ?? 0)
+    }
+}
+
+/// One row on a board.
+nonisolated struct LeaderboardRow: Hashable, Sendable, Identifiable {
+    /// Player uid (or `seed_NNN`).
+    let id: String
+    let nickname: String
+    let score: Int
+    /// 1-based; ties share a rank.
+    let rank: Int
+}
+
+/// The player's own place on a board ("You · #128 of 3,402").
+nonisolated struct LeaderboardStanding: Hashable, Sendable {
+    let score: Int
+    let rank: Int
+    let total: Int
+}
+
+/// What the leaderboard screen shows for one board: the top rows, the board size and the player's place.
+nonisolated struct LeaderboardPage: Hashable, Sendable {
+    let rows: [LeaderboardRow]
+    let total: Int
+    /// `nil` when the player has no result on this board yet.
+    let me: LeaderboardStanding?
+}
+
+/// A finished timed game, as sent to `submitScore`.
+nonisolated struct ScoreSubmission: Hashable, Sendable {
+    let mode: LeaderboardMode
+    let language: Language
+    let score: Int
+    let timeMs: Int
+
+    var payload: [String: Any] {
+        ["mode": mode.rawValue, "lang": language.boardCode, "score": score, "timeMs": timeMs]
+    }
+}
+
+/// `submitScore`'s answer per board (all time and this week).
+nonisolated struct BoardStanding: Hashable, Sendable {
+    let period: LeaderboardPeriod
+    let standing: LeaderboardStanding
+    /// This game improved the player's stored best on this board.
+    let improved: Bool
+}
+
+nonisolated enum LeaderboardError: Error, Equatable, Sendable {
+    /// No network (or Firebase off): nothing was sent.
+    case offline
+    /// Not signed in yet.
+    case notSignedIn
+    /// The server refused the result or request (`reason` from the function).
+    case refused(String)
+    case failed(String)
+}
+
+/// Where boards come from and where results go. Firebase in the app (`FirebaseLeaderboardSource`),
+/// `DebugLeaderboardSource` for screenshots (DEBUG), fakes in tests.
+nonisolated protocol LeaderboardSource: Sendable {
+    /// Top `limit` rows and the player's own standing (Firestore `count()` for rank and size).
+    func fetchPage(boardId: String, limit: Int) async throws -> LeaderboardPage
+    /// The nickname stored in `players/{uid}` (`nil` if the player never picked one).
+    func fetchNickname() async throws -> String?
+    func saveNickname(_ nickname: String) async throws
+    func submit(_ submission: ScoreSubmission) async throws -> [BoardStanding]
+    /// Deletes `players/{uid}` and every entry (callable `deletePlayerData`).
+    func deleteMyData() async throws
+}

@@ -1,17 +1,48 @@
 rules_version = '2';
 
-// WordFinder Firestore rules. Deploy: firebase deploy --only firestore:rules
+// WordFinder Firestore rules. Deploy: firebase deploy --only firestore
 // Tests: firebase/tests/rules.test.mjs (see Docs/Firebase.md).
 //
-// Phase 4: content/manifest is public read; only the Admin SDK (wordgen publish) writes it,
-// and the Admin SDK bypasses these rules. Clients never write anything here.
-// Later phases add their own matches (players/{uid} and leaderboards in Phase 6, daily/{n} in Phase 7).
-// Anything not matched below is denied.
+// Phase 4: content/manifest is public read; only the Admin SDK (wordgen publish) writes it.
+// Phase 6: leaderboards are readable by signed-in players (anonymous auth is enough). Entries and board docs
+// are written only by Cloud Functions (submitScore, deletePlayerData, refreshSeeds) through the Admin SDK,
+// which bypasses these rules: clients can never write them. A player may read and write only their own
+// players/{uid}, and only the nickname (createdAt is set once). playerMeta/{uid} (rate limit, boards) is server-only.
+// Phase 7 adds daily/{n}. Anything not matched below is denied.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /content/{document=**} {
       allow read: if true;
       allow write: if false;
+    }
+
+    // 3–16 characters: Latin and Cyrillic letters, digits, space, _ - . ' and ’ (NicknamePolicy.swift,
+    // functions/src/nickname.ts). The profanity filter runs in the app and again in the functions that copy
+    // the nickname into public entries; players/{uid} itself is private.
+    function validNickname(name) {
+      return name is string && name.size() >= 3 && name.size() <= 16
+        && name.matches("^[A-Za-z0-9\\x{0400}-\\x{04FF} _.'\\x{2019}-]+$");
+    }
+
+    match /players/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nickname', 'createdAt'])
+        && validNickname(request.resource.data.nickname)
+        && request.resource.data.createdAt == request.time;
+      allow update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname'])
+        && validNickname(request.resource.data.nickname);
+    }
+
+    match /leaderboards/{boardId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+
+      match /entries/{uid} {
+        allow read: if request.auth != null;
+        allow write: if false;
+      }
     }
   }
 }

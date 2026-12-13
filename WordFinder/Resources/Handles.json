@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "about": "Generated handles for seed results and default nicknames (Phase 6): word + word + number, or a common first name + number. Never real public figures. Words are at most 6 letters so a handle fits the 16-character limit.",
+  "adjectives": ["Quiet", "Swift", "Bright", "Lucky", "Clever", "Calm", "Bold", "Brave", "Silver", "Golden", "Amber", "Misty", "Sunny", "Rapid", "Gentle", "Wild", "Cosmic", "Sly", "Witty", "Keen", "Lunar", "Polar", "Rusty", "Velvet", "Happy", "Frosty", "Mellow", "Noble", "Tiny", "Jolly"],
+  "nouns": ["Otter", "Fox", "Owl", "Lynx", "Finch", "Heron", "Badger", "Comet", "Maple", "Cedar", "Pebble", "River", "Puzzle", "Letter", "Quill", "Raven", "Panda", "Koala", "Tiger", "Bison", "Falcon", "Willow", "Acorn", "Ember", "Meadow", "Harbor", "Lark", "Wren", "Moose", "Gecko"],
+  "namesEn": ["Alex", "Sam", "Emma", "Liam", "Mia", "Noah", "Olivia", "Ethan", "Ava", "Lucas", "Grace", "Jack", "Chloe", "Ryan", "Ella", "Ben", "Lily", "Leo", "Zoe", "Nina", "Max", "Ruby", "Owen", "Kate", "Dan", "Amy", "Tom", "Sara", "Josh", "Ivy"],
+  "namesUk": ["Олена", "Андрій", "Оксана", "Тарас", "Ірина", "Дмитро", "Марія", "Богдан", "Наталя", "Олег", "Юлія", "Максим", "Софія", "Назар", "Катя", "Ігор", "Галина", "Василь", "Леся", "Роман", "Христя", "Остап", "Віра", "Сашко", "Діана", "Петро", "Ліля", "Микола", "Яна", "Артем"]
+}

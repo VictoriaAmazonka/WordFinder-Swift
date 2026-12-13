@@ -14,6 +14,10 @@ struct MeView: View {
     @State private var proWords = 0
     @State private var newThisMonth = 0
     @State private var isChoosingLanguage = false
+    @State private var isPickingNickname = false
+    @State private var isConfirmingDelete = false
+    @State private var isDeleting = false
+    @State private var deleteMessage: (text: String, isError: Bool)?
 
     private let timedDurations = [2, 5, 10]
 
@@ -38,6 +42,11 @@ struct MeView: View {
                 progressRows
                     .padding(.top, 8)
 
+                if app.leaderboard.isAvailable {
+                    groupLabel(L10n.leaderboardMeGroup)
+                    ratingGroup
+                }
+
                 groupLabel(L10n.shellMeSettings)
                 settingsGroup(settings)
 
@@ -54,6 +63,14 @@ struct MeView: View {
         .onChange(of: isPro) { refresh() }
         .onChange(of: settings.language) { refresh() }
         .onChange(of: app.remoteContent.contentRevision) { refresh() }
+        .wfSheet(isPresented: $isPickingNickname) {
+            NicknameSheet { isPickingNickname = false }
+        }
+        .confirmationDialog(L10n.leaderboardDeleteTitle, isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button(L10n.leaderboardDeleteConfirm, role: .destructive, action: deleteRatingData)
+        } message: {
+            Text(L10n.leaderboardDeleteMessage)
+        }
         .confirmationDialog(L10n.shellMeWordLanguage, isPresented: $isChoosingLanguage, titleVisibility: .visible) {
             ForEach(Language.allCases, id: \.self) { language in
                 Button(L10n.language(language)) {
@@ -172,6 +189,54 @@ struct MeView: View {
             .textStyle(.body)
             .foregroundStyle(Ink.textMuted)
             .monospacedDigit()
+    }
+
+    // MARK: - Rating (Phase 6)
+
+    /// Global rating, nickname and "Delete my rating data" (App Store 5.1.1(v)).
+    private var ratingGroup: some View {
+        VStack(spacing: 6) {
+            SettingsGroup {
+                SettingsValueRow(title: L10n.leaderboardMeOpen, value: "", showsSeparator: false) {
+                    app.feedback.tap()
+                    let mode = LeaderboardMode(app.settings.lastMode) ?? .timed5
+                    router.showLeaderboard(LeaderboardRequest(mode: mode, source: .me))
+                }
+                SettingsValueRow(title: L10n.leaderboardMeNickname,
+                                 value: app.leaderboard.nickname ?? L10n.leaderboardMeNotSet) {
+                    app.feedback.tap()
+                    isPickingNickname = true
+                }
+                SettingsActionRow(title: L10n.leaderboardDelete, isBusy: isDeleting) {
+                    app.feedback.tap()
+                    isConfirmingDelete = true
+                }
+            }
+            if let deleteMessage {
+                Text(deleteMessage.text)
+                    .textStyle(.footnoteRegular)
+                    .foregroundStyle(deleteMessage.isError ? Ink.ember : Ink.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func deleteRatingData() {
+        isDeleting = true
+        deleteMessage = nil
+        Task {
+            defer { isDeleting = false }
+            do {
+                try await app.leaderboard.deleteMyData()
+                deleteMessage = (L10n.leaderboardDeleted, false)
+                app.feedback.success()
+            } catch {
+                deleteMessage = (L10n.leaderboardDeleteFailed, true)
+                app.feedback.fail()
+            }
+        }
     }
 
     // MARK: - Settings

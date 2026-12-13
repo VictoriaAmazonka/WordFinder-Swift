@@ -13,6 +13,8 @@ final class AppModel {
     let paywallTriggers: PaywallTriggers
     let repository: GameRepository?
     let remoteContent: RemoteContentService
+    /// Global rating (Phase 6); a no-op without Firebase.
+    let leaderboard: LeaderboardService
     let startupError: String?
 
     init(defaults: UserDefaults = .standard) {
@@ -47,6 +49,11 @@ final class AppModel {
         #if DEBUG
         remoteContent.applyDebugLaunchArguments()
         #endif
+        var leaderboardSource = FirebaseLeaderboardSource.makeIfAvailable()
+        #if DEBUG
+        if DebugLeaderboardSource.isRequested { leaderboardSource = DebugLeaderboardSource() }
+        #endif
+        leaderboard = LeaderboardService(source: leaderboardSource, defaults: defaults, analytics: analytics)
         let store = self.store
         let repository = self.repository
         paywallTriggers = PaywallTriggers(
@@ -58,7 +65,10 @@ final class AppModel {
         analytics.track(.appLaunched(isPro: store.isPro))
 
         // Anonymous sign-in runs in the background; startup never waits for it.
-        Task { [auth] in await auth.signInAnonymouslyIfNeeded() }
+        Task { [auth, leaderboard] in
+            await auth.signInAnonymouslyIfNeeded()
+            await leaderboard.refreshNickname()
+        }
     }
 
     /// New words from Firebase: on launch and on every return to the foreground (the service keeps it to once every 7 days).
@@ -105,6 +115,8 @@ final class Router {
     var path: [Route] = []
     /// Paywall presented over the whole app (`nil` = hidden).
     var paywallSource: PaywallSource?
+    /// Global rating sheet (Phase 6), over the whole app like the paywall (`nil` = hidden).
+    var leaderboard: LeaderboardRequest?
 
     /// True while a full-screen route (Categories, Game, Game over) is on the Play stack.
     var isTabBarHidden: Bool { tab == .play && !path.isEmpty }
@@ -138,4 +150,23 @@ final class Router {
     func showPaywall(source: PaywallSource) {
         paywallSource = source
     }
+
+    func showLeaderboard(_ request: LeaderboardRequest) {
+        leaderboard = request
+    }
+}
+
+/// Opens the rating on a board: from Home (last mode), Game over (that game's mode, this week) or Me.
+struct LeaderboardRequest: Identifiable, Hashable {
+    enum Source: String {
+        case home, gameOver = "game_over", me
+        #if DEBUG
+        case debug
+        #endif
+    }
+
+    let id = UUID()
+    var mode: LeaderboardMode = .timed5
+    var period: LeaderboardPeriod = .week
+    var source: Source
 }

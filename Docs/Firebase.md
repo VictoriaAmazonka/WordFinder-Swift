@@ -92,7 +92,10 @@ Tracking: **No**. For every type below: **Not linked to the user's identity**, *
 | Identifiers | User ID (anonymous Firebase uid) | App Functionality |
 | Identifiers | Device ID (Firebase installation ID; no IDFA) | Analytics, App Functionality |
 
-Revisit when Phase 6 adds nicknames (User Content / Other) and Phase 8 adds ads (Advertising Data,
+Phase 6 adds the rating nickname and results: add **User Content → Other User Content** (nickname) and
+**Usage Data → Product Interaction / Gameplay Content** (scores on public boards), both *linked* to the anonymous
+user id (they are stored under it), *not used for tracking*, purpose **App Functionality**. Players can delete them in
+Me → Rating → Delete my rating data. Revisit when Phase 8 adds ads (Advertising Data,
 Device ID for third-party advertising, tracking = Yes if ATT is granted).
 
 Privacy policy: mention Google Firebase (Analytics, Crashlytics, Authentication) as a processor.
@@ -220,3 +223,91 @@ firebase emulators:exec --only firestore,storage --project demo-wordfinder "cd f
 They check that unauthenticated and anonymous clients can read `content/manifest` and `content/en/v3.json`,
 cannot write, update or delete them, and cannot read or write anything else. The `demo-` project id keeps
 the emulators fully offline.
+
+## Global rating (Phase 6)
+
+Boards per mode × word language × period, plus `daily-{n}` reserved for Phase 7:
+`timed2|timed5|timed10|survival` × `en|uk` × `all|week-YYYY-WW` (ISO week, UTC), e.g. `timed5-uk-week-2026-50`.
+Survival boards exist in the scheme only; `submitScore` refuses survival and daily results until those modes ship.
+
+| Path | Written by | Read by |
+|---|---|---|
+| `players/{uid}` `{nickname, createdAt}` | the player (own doc, nickname only; rules check format) | the player |
+| `playerMeta/{uid}` `{boards[], lastSubmitAt, windowStart, windowCount}` | functions | nobody else |
+| `leaderboards/{boardId}` `{mode, lang, period, realCount, seedCount, seedsHidden, lastSeedAt}` | functions | signed-in players |
+| `leaderboards/{boardId}/entries/{uid}` `{nickname, score, timeMs, updatedAt, isSeed}` | functions only | signed-in players |
+
+Functions (`functions/`, TypeScript, Node 20, region `europe-west1`, firebase-functions 6.x):
+- `submitScore` (callable, auth + App Check enforced): checks the payload, that the result is possible
+  (≤ mode seconds / 6 words, time within the mode, ≥ 6 s per word), a jump over the player's own best
+  (> 2× + 8 words), the rate limit (games can't overlap: the next result needs 90 % of its played time since the
+  last; ≤ 30 an hour); keeps only the best per board (higher score, then shorter time); copies the filtered
+  nickname; returns rank and size for the all-time and the week board. Anti-cheat only looks at the player's own entries.
+- `deletePlayerData` (callable, auth + App Check): deletes `players/{uid}`, `playerMeta/{uid}` and every entry
+  (App Store guideline 5.1.1(v)). The app calls it from Me → Rating → Delete my rating data.
+- `onPlayerWritten` (Firestore trigger on `players/{uid}`): copies the filtered nickname into the player's entries.
+  A nickname that fails the format or the EN/UK profanity lists (`functions/data/profanity.json`) shows as the
+  player's generated handle ("QuietOtter42") instead.
+- `refreshSeeds` (scheduled, every day 00:10 UTC): tops up seeded results, see below.
+
+The app calls the callables over HTTPS with the Firebase ID token and an App Check token (the callable protocol),
+so it needs no extra Firebase package (`FirebaseLeaderboardSource.swift`).
+
+### Seeded starting results
+
+So the first players are not alone: seed entries (`isSeed: true`, ids `seed_NNN`) with generated handles (word + word
++ number, or a common first name + number; never real people), log-normal scores (median 4 / 8 / 15 words for
+2 / 5 / 10 min, sigma 0.45) resampled above the 90th percentile (caps 7 / 14 / 26, so a good real player can reach
+#1) and `updatedAt` spread over the past 6 weeks (all time) or the current week so far (weekly boards).
+About 150 per all-time board; weekly boards grow to 40 over the week. Once a board has 100 real entries, its
+seeds are hidden (`seedsHidden`, the app then queries `isSeed == false`) and no more are added.
+Settings: `functions/seed-config.json` (recalibrate from real `game_finished` data after 2–4 weeks; seed results
+never reach Analytics). Daily boards (25 seeds each) come with Phase 7.
+
+`Tools/seed-leaderboard/seed_leaderboard.py` follows the same rules (same RNG, identical plans): use it for the first
+fill before launch or to re-seed by hand.
+
+```bash
+python3 Tools/seed-leaderboard/seed_leaderboard.py --dry-run          # plans in build/seed-leaderboard/, no Firestore
+python3 -m venv Tools/seed-leaderboard/.venv && Tools/seed-leaderboard/.venv/bin/pip install -r Tools/seed-leaderboard/requirements.txt
+Tools/seed-leaderboard/.venv/bin/python Tools/seed-leaderboard/seed_leaderboard.py --credentials ~/.config/wordfinder/firebase-admin.json
+```
+
+### Deploy (needs the Blaze plan)
+
+Cloud Functions, their scheduler and outbound calls need the **Blaze** (pay-as-you-go) plan on the existing project.
+At this scale it stays inside the free tier (2M invocations a month); set a **budget alert** (Google Cloud console →
+Billing → Budgets, e.g. 5 USD) when you upgrade.
+
+1. Firebase console → Usage and billing → **Modify plan → Blaze**; add the budget alert.
+2. Google Cloud console for the project: the first deploy enables Cloud Functions, Cloud Build, Artifact Registry,
+   Cloud Run, Eventarc, Cloud Scheduler and Pub/Sub; accept when the CLI asks.
+3. App Check → APIs → **Cloud Functions**: monitor first; enforce once the release build sends valid tokens.
+   The callables already set `enforceAppCheck: true`, so debug builds need their debug token registered
+   (section 2) before they can submit.
+4. Deploy from the repo root (rules, the composite index `isSeed + score` and the functions):
+   ```bash
+   cd functions && npm ci && npm test && cd ..
+   firebase deploy --only firestore,functions
+   ```
+5. Seed the boards once (`seed_leaderboard.py` above, or wait for the first `refreshSeeds` run at 00:10 UTC), then
+   check a fresh install: Home → trophy shows a full board with the player among the seeds after a timed game.
+6. App Store Connect → App Privacy: add the Phase 6 rows (section 5).
+
+The functions' region must match `FirebaseLeaderboardSource.functionsRegion` (`europe-west1`).
+
+### Tests
+
+```bash
+cd functions && npm install && npm test && cd ..                                    # unit: validation, boards, nicknames, seeds
+firebase emulators:exec --only functions,auth,firestore --project demo-wordfinder \
+  "cd functions && $(command -v node) --test lib/test/emulator/"                   # Firestore logic + callables refuse no auth / no App Check
+firebase emulators:exec --only firestore,storage --project demo-wordfinder \
+  "cd firebase/tests && $(command -v node) --test rules.test.mjs"                   # rules: no client writes to boards
+python3 -m unittest discover -s Tools/seed-leaderboard -p 'test_*.py'
+```
+
+Run `npm test` first (it builds `lib/`). The functions emulator of firebase-tools 14.x cannot load firebase-functions 7
+(`functions.config()` was removed), so the functions stay on 6.x until the CLI is updated.
+`functions/data/profanity.json` and `handles.json` are bundled in the app as `WordFinder/Resources/Profanity.json` and
+`Handles.json`; a unit test fails if the copies differ.

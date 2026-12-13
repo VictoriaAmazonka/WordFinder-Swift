@@ -1,0 +1,2 @@
+# Only for a real run (not --dry-run). Install into Tools/seed-leaderboard/.venv (gitignored).
+firebase-admin>=6.5,<8

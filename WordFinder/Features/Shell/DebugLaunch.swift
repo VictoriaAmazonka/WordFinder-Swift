@@ -3,7 +3,9 @@ import Foundation
 
 /// DEBUG-only launch argument `-wfScreen <name>` that opens one screen directly (for screenshots):
 /// home, daily, words, me, game (2-minute game), outOfHints (game + Out-of-hints sheet), gameOver (sample result), paywall, howToPlay, classic (Home + duration sheet),
-/// categories (Categories & difficulty).
+/// categories (Categories & difficulty), leaderboard (global rating with fake boards; the nickname picker opens on the first
+/// visit unless `-Leaderboard.Nickname <name>` is passed; `-wfLeaderboardMode timed2|timed5|timed10`).
+/// `-wfFakeLeaderboard YES` uses the fake boards on other screens too (e.g. the Game over rank row, Me).
 enum DebugLaunch {
     enum Screen: String {
         case home, daily, words, me, game, gameOver, paywall, howToPlay
@@ -13,6 +15,12 @@ enum DebugLaunch {
         case classic
         /// Categories & difficulty.
         case categories
+        /// Global rating sheet (fake data, Phase 6).
+        case leaderboard
+    }
+
+    static var leaderboardMode: LeaderboardMode {
+        UserDefaults.standard.string(forKey: "wfLeaderboardMode").flatMap(LeaderboardMode.init(rawValue:)) ?? .timed5
     }
 
     /// Read from the launch arguments (`-wfScreen me` lands in the arguments domain of `UserDefaults`).

@@ -75,6 +75,7 @@ struct GameView: View {
         .onChange(of: engine?.result) { _, result in
             guard let result else { return }
             app.analytics.track(.gameFinished(mode: result.mode, score: result.score, isRecord: result.isRecord))
+            app.leaderboard.submitIfEligible(result, language: app.settings.language)
             router.showGameOver(result)
         }
         .onChange(of: engine?.secondsLeft) { _, seconds in

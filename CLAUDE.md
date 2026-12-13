@@ -18,11 +18,14 @@ xcodebuild -project WordFinderApp.xcodeproj -scheme WordFinder -destination 'pla
 The scheme uses `WordFinder.storekit` for local purchases. If `name=iPhone 17 Pro` is not found, use `-destination 'id=<udid>'`
 from `xcrun simctl list devices`.
 
-DEBUG launch argument `-wfScreen <home|daily|words|me|classic|categories|game|outOfHints|gameOver|paywall|howToPlay>` opens a screen directly
+DEBUG launch argument `-wfScreen <home|daily|words|me|classic|categories|game|outOfHints|gameOver|paywall|howToPlay|leaderboard>` opens a screen directly
 (add `-IsFirstGame '<false/>'` to skip How to play) — use it with `xcrun simctl launch` for screenshots.
 More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWord|hint|solved` (with `-wfScreen game`),
 `-wfGrid 4|5|6` (with `-wfScreen game`; 4×4/6×6 need `-IsPro '<true/>'`), `-Language 0|1` (word language), `-wfPaywallSource <raw value>`,
 `-IsPro '<true/>' -IsFounder '<true/>'` (Me with the Founder card). `-wfScreen gameOver` opens the automatic paywall after ~1.5 s.
+Rating (fake boards, no Firebase needed): `-wfScreen leaderboard` (`-wfLeaderboardMode timed2|timed5|timed10`; the nickname
+picker opens unless `-Leaderboard.Nickname <name>`; `-Leaderboard.NicknamePrompted NO` shows it again), `-wfFakeLeaderboard YES`
+for the fake boards on other screens (Game over rank row with `-wfScreen gameOver -IsPro '<true/>'`, Me → Rating).
 
 ## Layout
 
@@ -34,14 +37,17 @@ More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWo
 | `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 4), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics`, `RemoteContentService` (new words from Firebase) |
-| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
-| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`), `Components/`, `DesignSystemGallery.swift` |
-| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs) |
-| `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
-| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent tests |
+| `WordFinder/Services/Leaderboard` | `LeaderboardService` (submit, boards, nickname, delete), `LeaderboardSource` protocol and models, `NicknamePolicy` (format + EN/UK profanity), `DebugLeaderboardSource` (DEBUG fake boards) |
+| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay, Leaderboard (board sheet, nickname picker, Game over rank row) |
+| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`, `Motion+Leaderboard.swift`), `Components/`, `DesignSystemGallery.swift` |
+| `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs), `FirebaseLeaderboardSource` (boards, nickname, callables over HTTPS) |
+| `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk), `Profanity.json` + `Handles.json` (copies of `functions/data/`) |
+| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent, Leaderboard tests |
 | `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
 | `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
-| `firebase/`, `firebase.json` | Firestore and Storage security rules, emulator rules tests (`firebase/tests`) |
+| `firebase/`, `firebase.json` | Firestore and Storage security rules, Firestore indexes, emulator rules tests (`firebase/tests`) |
+| `functions/` | Cloud Functions (TypeScript, firebase-functions 6.x, `europe-west1`): `submitScore`, `deletePlayerData`, `onPlayerWritten`, `refreshSeeds`; `seed-config.json`, `data/` (profanity, handles); unit + emulator tests (`npm test`) |
+| `Tools/seed-leaderboard` | `seed_leaderboard.py` (seeded results, `--dry-run`; Admin SDK in a venv for a real run), `test_seed_leaderboard.py` |
 | `Design/AppIcon` | App icon generator (`swift Design/AppIcon/make_icon.swift`), SVG sources, candidates; chosen icon B (light/dark/tinted) |
 
 ## Rules that must not break
@@ -70,6 +76,12 @@ More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWo
   change its word only through `corrections.csv`. A pack format change bumps `format` and `minAppBuild`.
   `RemoteContentService.Keys` (`RemoteContentVersion`, `RemoteContentLastCheck`, `RemoteContentHistory`,
   `RemoteContentBanner`) are stored `UserDefaults` keys: never rename them.
+- **Global rating** (Phase 6): clients never write `leaderboards/**` (rules deny; only functions write entries) and write only
+  their own `players/{uid}` nickname. Board ids `{mode}-{lang}-all` / `{mode}-{lang}-week-YYYY-WW` (ISO week, UTC) and
+  `daily-{n}` are shared by `functions/src/boards.ts` and `LeaderboardModels.swift`: change both. Seeds are `isSeed: true`
+  with ids `seed_NNN` and never reach Analytics or anti-cheat. `UserDefaults` keys `Leaderboard.Nickname` and
+  `Leaderboard.NicknamePrompted` are stored: never rename them. `functions/data/profanity.json` and `handles.json` are the
+  source; copy them to `WordFinder/Resources/` (a functions test checks). Deploy needs the Blaze plan (`Docs/Firebase.md`).
 - **Game setup** (Phase 5) is stored under `GameSetup.Category` (absent = all words), `GameSetup.Difficulty`,
   `GameSetup.Grid` and `GameSetup.LastMode` (`AppSettings.SetupKey`): never rename them.
 
@@ -267,7 +279,31 @@ Original plan:
   25 of 30 categories are Premium; tapping a locked one opens the paywall.
 - **Done when:** every combination produces a solvable grid in `WordFitterTests` (seeded, 1,000 runs).
 
-### Phase 6: Global rating (leaderboards) (≈2 weeks)
+### Phase 6: Global rating (leaderboards) (≈2 weeks) — done in code (needs Blaze, deploy and seeding: `Docs/Firebase.md` → "Global rating")
+Result: `functions/` (TypeScript): callables `submitScore` and `deletePlayerData` (auth + App Check enforced), a
+`players/{uid}` trigger that copies the filtered nickname to entries, and a daily `refreshSeeds`; `Tools/seed-leaderboard`
+plans identical seeds. Firestore rules: boards readable by signed-in players, no client writes; players may write only
+their own nickname. App: `LeaderboardService` behind `LeaderboardSource`, rating sheet (game length, week/all time, EN/UA,
+top 50, pinned "You · #128 of 3,402" from `count()` queries), nickname picker on the first visit, Game over rank row,
+Home trophy button, Me → Rating (open, nickname, Delete my rating data). Open: Game Center mirroring (optional), country
+codes (not stored), daily boards and their 25 seeds (Phase 7), survival boards (when Survival ships).
+Conventions from Phase 6:
+- The app submits after every timed game with ≥ 1 word when Firebase is on and the device is online (`NetworkStatus`);
+  offline results are dropped, never queued. Freeplay is not rated. `timeMs` = played seconds × 1000.
+- The callables are called over HTTPS with the ID token and App Check token (callable protocol), not the FirebaseFunctions
+  package; region `europe-west1` in both `functions/src/index.ts` and `FirebaseLeaderboardSource.functionsRegion`.
+- Server checks (`functions/src/validation.ts`): ≤ mode seconds / 6 words, time ≤ mode + 5 s and ≥ 6 s per word, jump
+  ≤ 2× own best + 8, next result ≥ 90 % of its played time after the last, ≤ 30 an hour; best only (score, then time).
+- Ranks: 1 + count(score > mine), ties share a rank; seeds count until a board has 100 real entries, then the board doc's
+  `seedsHidden` makes everyone query `isSeed == false` (composite index in `firebase/firestore.indexes.json`).
+- Nickname: 3–16 Latin/Cyrillic letters, digits, space, `_ - . '` ’, ≥ 2 letters, not profane (EN/UK lists, look-alike
+  letters folded, repeats collapsed; roots match anywhere, short words only as whole words). Before a player picks one,
+  boards show a generated handle from their uid. The sheet opens by itself once (`Leaderboard.NicknamePrompted`).
+- The rating sheet is presented from `Router.leaderboard` (`LeaderboardRequest`: mode, period, source) over the whole app,
+  like the paywall. Analytics: `leaderboard_viewed(mode, period, source)`, `score_submitted(mode, accepted)`,
+  `nickname_set`, `rating_data_deleted`.
+- Strings in `App/L10n+Leaderboard.swift` (`Leaderboard.*`).
+Original plan:
 - Boards per **mode × language × period**: `timed2|timed5|timed10|survival` × `en|uk` ×
   `all|week-YYYY-WW`, plus `daily-{n}` (fastest time for the Daily Challenge, Phase 7).
 - Firestore: `players/{uid}` `{nickname, createdAt, countryCode?}`;
@@ -350,4 +386,5 @@ custom word lists, friend duels (seeded grids). Raise the price as content grows
 - StoreKit sandbox purchase, restore, refund (revocation) and Ask to Buy.
 - `en` and `uk` strings complete; screenshots updated when UI changed.
 - `python3 Tools/wordgen/wordgen.py verify` passes (and `python3 -m unittest discover -s Tools/wordgen -p 'test_*.py'`).
+- `cd functions && npm test`, the emulator tests and the rules tests pass (`Docs/Firebase.md` → "Global rating" → Tests).
 - Before release: replace the placeholder `PaywallLinks.privacyPolicy` URL in `Features/Paywall/PaywallView.swift`.

@@ -26,3 +26,9 @@ firebase/node_modules/
 firebase/tests/node_modules/
 firebase-debug.log
 *-debug.log
+
+# Phase 6: Cloud Functions build and packages, seed tool venv (plans go to build/seed-leaderboard/, ignored above)
+functions/node_modules/
+functions/lib/
+Tools/seed-leaderboard/.venv/
+firestore-debug.log

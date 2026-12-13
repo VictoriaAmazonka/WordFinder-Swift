@@ -1,0 +1,22 @@
+{
+  "name": "wordfinder-functions",
+  "private": true,
+  "description": "Phase 6 Cloud Functions: submitScore, deletePlayerData, seed refresh (see Docs/Firebase.md).",
+  "main": "lib/src/index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test lib/test/unit/",
+    "test:emulator": "tsc && node --test lib/test/emulator/"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.10.0",
+    "firebase-functions": "^6.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^7.0.2"
+  }
+}

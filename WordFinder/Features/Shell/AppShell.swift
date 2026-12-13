@@ -37,6 +37,9 @@ struct AppShell: View {
         .sheet(item: $router.paywallSource) { source in
             PaywallView(source: source)
         }
+        .sheet(item: $router.leaderboard) { request in
+            LeaderboardView(request: request)
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
@@ -134,7 +137,10 @@ struct AppShell: View {
             router.startGame(.timed(minutes: 2))
         case .gameOver:
             router.tab = .play
+            app.leaderboard.submitIfEligible(DebugLaunch.sampleResult, language: app.settings.language)
             router.path = [.gameOver(DebugLaunch.sampleResult)]
+        case .leaderboard:
+            router.showLeaderboard(LeaderboardRequest(mode: DebugLaunch.leaderboardMode, source: .debug))
         case .paywall: router.showPaywall(source: DebugLaunch.paywallSource)
         case .howToPlay: isShowingDebugHowToPlay = true
         }

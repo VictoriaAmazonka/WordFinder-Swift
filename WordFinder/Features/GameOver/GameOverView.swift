@@ -53,6 +53,8 @@ struct GameOverView: View {
                         Group {
                             stats
                                 .padding(.top, 26)
+                            RatingRankRow(result: result)
+                                .padding(.top, 12)
                             if !result.words.isEmpty {
                                 wordsSection
                                     .padding(.top, 24)

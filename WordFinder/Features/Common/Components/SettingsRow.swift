@@ -76,6 +76,30 @@ struct SettingsRow<Accessory: View>: View {
     }
 }
 
+/// Row that runs an action, title in `tint` (ember for "Delete my rating data"), optional spinner while busy.
+struct SettingsActionRow: View {
+    let title: String
+    var tint: Color = Ink.ember
+    var isBusy = false
+    var showsSeparator = true
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .textStyle(.rowTitle)
+                    .foregroundStyle(tint)
+                Spacer(minLength: 8)
+                if isBusy { ProgressView().tint(Ink.textMuted) }
+            }
+            .settingsRowLayout(showsSeparator: showsSeparator)
+        }
+        .buttonStyle(SettingsRowButtonStyle())
+        .disabled(isBusy)
+    }
+}
+
 private extension View {
     func settingsRowLayout(showsSeparator: Bool) -> some View {
         padding(.horizontal, 16)

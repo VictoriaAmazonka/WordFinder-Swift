@@ -25,6 +25,12 @@ enum AnalyticsEvent: Equatable {
     case entitlementRevoked
     /// A remote word pack was applied (Phase 4): content version and live words it added.
     case contentUpdated(version: Int, words: Int)
+    /// Global rating (Phase 6). Seeded results never reach analytics: only the player's own actions do.
+    case leaderboardViewed(mode: LeaderboardMode, period: LeaderboardPeriod, source: String)
+    /// `submitScore` answered: `accepted` false = the server refused the result (anti-cheat, rate limit).
+    case scoreSubmitted(mode: LeaderboardMode, accepted: Bool)
+    case nicknameSet
+    case ratingDataDeleted
 
     var name: String {
         switch self {
@@ -47,6 +53,10 @@ enum AnalyticsEvent: Equatable {
         case .restoreFoundNothing: "restore_found_nothing"
         case .entitlementRevoked: "entitlement_revoked"
         case .contentUpdated: "content_updated"
+        case .leaderboardViewed: "leaderboard_viewed"
+        case .scoreSubmitted: "score_submitted"
+        case .nicknameSet: "nickname_set"
+        case .ratingDataDeleted: "rating_data_deleted"
         }
     }
 
@@ -64,6 +74,9 @@ enum AnalyticsEvent: Equatable {
         case .paywallShown(let source), .purchaseStarted(let source): ["source": source.rawValue]
         case .purchaseFailed(let reason): ["reason": reason]
         case .contentUpdated(let version, let words): ["version": "\(version)", "words": "\(words)"]
+        case .leaderboardViewed(let mode, let period, let source):
+            ["mode": "\(mode.minutes)", "period": period.rawValue, "source": source]
+        case .scoreSubmitted(let mode, let accepted): ["mode": "\(mode.minutes)", "accepted": "\(accepted)"]
         default: [:]
         }
     }
@@ -83,6 +96,9 @@ enum AnalyticsEvent: Equatable {
         case .paywallShown(let source), .purchaseStarted(let source): ["source": .string(source.rawValue)]
         case .purchaseFailed(let reason): ["reason": .string(String(reason.prefix(100)))]
         case .contentUpdated(let version, let words): ["version": .int(version), "words": .int(words)]
+        case .leaderboardViewed(let mode, let period, let source):
+            ["mode": .int(mode.minutes), "period": .string(period.rawValue), "source": .string(source)]
+        case .scoreSubmitted(let mode, let accepted): ["mode": .int(mode.minutes), "accepted": .bool(accepted)]
         default: [:]
         }
     }

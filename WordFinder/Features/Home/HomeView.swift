@@ -86,6 +86,13 @@ struct HomeView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             // Streak chip: hidden until the Daily Challenge (Phase 7) records streaks.
+            if app.leaderboard.isAvailable {
+                IconCircleButton(systemImage: "trophy", accessibilityLabel: L10n.leaderboardTitle) {
+                    app.feedback.tap()
+                    let mode = LeaderboardMode(app.settings.lastMode) ?? .timed5
+                    router.showLeaderboard(LeaderboardRequest(mode: mode, source: .home))
+                }
+            }
             IconCircleButton(systemImage: "gearshape", accessibilityLabel: L10n.settings) {
                 app.feedback.tap()
                 router.tab = .me
