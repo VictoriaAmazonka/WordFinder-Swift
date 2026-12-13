@@ -14,8 +14,14 @@ final class FakeData: GameDataSource {
         self.words = words.enumerated().map { GameWord(id: $0.offset + 1, word: $0.element, description: "clue \($0.element)") }
     }
 
-    func randomUnplayedWord(includePro: Bool) -> GameWord? {
-        words.first { !played.contains($0.id) && (includePro || !$0.isPro) }
+    func randomUnplayedWord(_ filter: WordFilter) -> GameWord? {
+        words.first { !played.contains($0.id) && FakeData.matches($0, filter) }
+    }
+    static func matches(_ word: GameWord, _ filter: WordFilter) -> Bool {
+        (filter.includePro || !word.isPro)
+            && word.word.count <= filter.maxLength
+            && (filter.categoryId == nil || word.categoryId == filter.categoryId)
+            && (filter.complexity == nil || word.complexity == filter.complexity)
     }
     func randomWords(count: Int) -> [GameWord] { Array(words.prefix(count)) }
     func setPlayed(wordId: Int, _ value: Bool) { if value { played.insert(wordId) } else { played.remove(wordId) } }
@@ -47,9 +53,10 @@ struct GameEngineTests {
             hints: HintPolicy(defaults: defaults, isPro: { false }),
             timer: GameTimer(tickInterval: .seconds(3600)),
             isPro: { false },
-            makeBoard: { target, noise, language in
+            makeBoard: { target, noise, language, size in
                 seed += 1
-                return WordFitter.makeBoard(target: target, noise: noise, language: language, rng: SplitMix64(seed: seed))
+                return WordFitter.makeBoard(target: target, noise: noise, language: language, gridSize: size,
+                                            rng: SplitMix64(seed: seed))
             })
         let recorder = recorder
         engine.onEvent = { recorder.events.append($0) }

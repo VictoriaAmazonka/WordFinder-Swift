@@ -4,7 +4,7 @@ import Foundation
 /// Version 1 is the MAUI schema with Ukrainian tables, so a database the MAUI app left behind
 /// starts at 1 (or 0 if it predates Ukrainian).
 enum Migrations {
-    static let latestVersion = 3
+    static let latestVersion = 4
 
     static func migrate(_ db: SQLiteDatabase) throws {
         let current = db.userVersion
@@ -21,6 +21,23 @@ enum Migrations {
         if current < 3 {
             try addContentColumns(db)
             try db.setUserVersion(3)
+        }
+        if current < 4 {
+            try addCategoryFreeFlag(db)
+            try db.setUserVersion(4)
+        }
+    }
+
+    /// Phase 5: `IsFree` on the category tables (the 5 categories open to free players, from
+    /// `Content/categories.csv`). Existing rows get 0 until `ContentSync` copies the bundled flags,
+    /// which `DatabaseBootstrap` runs right after this step.
+    private static func addCategoryFreeFlag(_ db: SQLiteDatabase) throws {
+        for language in Language.allCases {
+            let table = "GameWordCategories\(language.tableSuffix)"
+            let existing = Set(try db.query("SELECT name FROM pragma_table_info(?)", [.text(table)]) { $0.string(0) })
+            if !existing.contains("IsFree") {
+                try db.execute("ALTER TABLE \(table) ADD COLUMN IsFree INTEGER NOT NULL DEFAULT 0")
+            }
         }
     }
 
@@ -97,11 +114,11 @@ enum ContentSync {
                 let categories = "GameWordCategories\(language.tableSuffix)"
                 let words = "GameWords\(language.tableSuffix)"
                 try db.execute("""
-                    INSERT OR IGNORE INTO main.\(categories) (Id, Name)
-                    SELECT Id, Name FROM bundle.\(categories)
+                    INSERT OR IGNORE INTO main.\(categories) (Id, Name, IsFree)
+                    SELECT Id, Name, IsFree FROM bundle.\(categories)
                     """)
                 try db.execute("""
-                    UPDATE main.\(categories) AS m SET Name = b.Name
+                    UPDATE main.\(categories) AS m SET Name = b.Name, IsFree = b.IsFree
                     FROM bundle.\(categories) AS b WHERE m.Id = b.Id
                     """)
                 try db.execute("""

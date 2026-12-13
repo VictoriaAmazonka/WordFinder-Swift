@@ -37,7 +37,7 @@ struct AnalyticsTests {
             .settings: "settings", .newBest: "best_score", .gameOver: "game_over", .noWordsLeft: "no_words_left",
             .outOfHints: "out_of_hints", .freeWords50: "free_words_50", .freeWords80: "free_words_80",
             .freeWords100: "free_words_100", .lockedCategory: "locked_category",
-            .lockedDifficulty: "locked_difficulty", .softSession: "soft_session", .home: "home", .me: "me",
+            .lockedDifficulty: "locked_difficulty", .lockedGrid: "locked_grid", .softSession: "soft_session", .home: "home", .me: "me",
         ]
         #expect(Set(PaywallSource.allCases) == Set(expected.keys))
         for source in PaywallSource.allCases {

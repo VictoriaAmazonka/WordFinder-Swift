@@ -93,7 +93,7 @@ struct DatabaseTests {
         defaults.set("2100", forKey: DatabaseBootstrap.Keys.contentVersion)
 
         let db = try open(version: "2200").database
-        #expect(db.userVersion == 3)
+        #expect(db.userVersion == Migrations.latestVersion)
         try db.execute("ATTACH DATABASE ? AS bundle_check", [.text(bundled.path)])
         defer { _ = try? db.execute("DETACH DATABASE bundle_check") }
         for language in Language.allCases {
@@ -115,6 +115,7 @@ struct DatabaseTests {
                 """) == 0)
             #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWords\(s) WHERE CategoryId = 3") == 0)
             #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWordCategories\(s) WHERE Id = 3") == 0)
+            #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWordCategories\(s) WHERE IsFree = 1") == 5)
             #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWords\(s) WHERE Id >= 1001 AND (IsPlayed = 1 OR IsAnswered = 1)") == 0)
             #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWords\(s) WHERE Id >= 1001") ?? 0 > 1_500)
             #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWords\(s) WHERE IsRetired = 0 AND (EasierClue IS NULL OR Translation IS NULL)") == 0)
@@ -127,6 +128,112 @@ struct DatabaseTests {
         let answered = try db.scalarInt("SELECT COUNT(*) FROM GameWords WHERE IsAnswered = 1 AND IsRetired = 0")
         #expect(repo.countAnswered(includePro: true) == answered)
         #expect(try db.scalarInt("SELECT IsPlayed FROM GameWords WHERE Id = ?", [.int(retired)]) == retired % 2)
+    }
+
+    // MARK: - Phase 5: free categories, filters
+
+    /// A v3 database (2.1) gets the category `IsFree` flags on upgrade, even when the build number
+    /// did not change (the sync runs because a schema step ran), and keeps its progress.
+    @Test func upgradeFromVersion3AddsFreeCategories() throws {
+        do {
+            let db = try open().database
+            try db.execute("UPDATE GameWords SET IsPlayed = 1, IsAnswered = 1 WHERE Id IN (1, 2, 1001)")
+            for language in Language.allCases {
+                try db.execute("ALTER TABLE GameWordCategories\(language.tableSuffix) DROP COLUMN IsFree")
+            }
+            try db.setUserVersion(3)
+        }
+        let db = try open().database
+        #expect(db.userVersion == 4)
+        for language in Language.allCases {
+            let repo = GameRepository(database: db) { language }
+            #expect(repo.freeCategoryIds() == [5, 8, 9, 18, 24])
+        }
+        #expect(try db.scalarInt("SELECT COUNT(*) FROM GameWords WHERE IsAnswered = 1") == 3)
+    }
+
+    @Test func freeCategoriesMatchCategoriesCsvAndHoldMostFreeWords() throws {
+        let db = try open().database
+        for language in Language.allCases {
+            let repo = GameRepository(database: db) { language }
+            let summaries = repo.categorySummaries(includePro: false)
+            #expect(summaries.count == 33)
+            let free = summaries.filter(\.isFree)
+            #expect(Set(free.map(\.id)) == repo.freeCategoryIds())
+            #expect(free.count == 5)
+            // Free players can be dealt the free words only; the free categories hold most of them.
+            #expect(summaries.reduce(0) { $0 + $1.available } == repo.countWords(includePro: false))
+            #expect(free.reduce(0) { $0 + $1.available } * 2 > repo.countWords(includePro: false))
+            #expect(summaries.reduce(0) { $0 + $1.total } == repo.countWords(includePro: true))
+            #expect(summaries.allSatisfy { $0.found == 0 && $0.total >= 50 })
+            let pro = repo.categorySummaries(includePro: true)
+            #expect(pro.allSatisfy { $0.available == $0.total })
+        }
+    }
+
+    @Test func filtersDealOnlyMatchingLiveWords() throws {
+        let db = try open().database
+        let repo = GameRepository(database: db) { .english }
+        // Retire a medium Animals word so it must never be dealt.
+        let retired = try #require(try db.scalarInt(
+            "SELECT MIN(Id) FROM GameWords WHERE CategoryId = 24 AND Complexity = 1 AND IsRetired = 0"))
+        try db.execute("UPDATE GameWords SET IsRetired = 1 WHERE Id = ?", [.int(retired)])
+
+        let filter = WordFilter(includePro: true, categoryId: 24, complexity: .medium, maxLength: 7)
+        let expected = repo.countWords(filter)
+        #expect(expected == (try db.scalarInt("""
+            SELECT COUNT(*) FROM GameWords WHERE IsRetired = 0 AND CategoryId = 24 AND Complexity = 1
+            AND length(Word) <= 7
+            """)))
+        #expect(expected > 5)
+        var dealt: Set<Int> = []
+        while let word = repo.randomUnplayedWord(filter) {
+            #expect(word.categoryId == 24 && word.complexity == .medium && word.word.count <= 7)
+            #expect(word.id != retired)
+            #expect(dealt.insert(word.id).inserted)
+            repo.setPlayed(wordId: word.id, true)
+        }
+        #expect(dealt.count == expected)
+
+        // Free players: free words only.
+        let free = WordFilter(includePro: false, categoryId: 18, complexity: nil, maxLength: 25)
+        #expect(repo.countWords(free) == (try db.scalarInt(
+            "SELECT COUNT(*) FROM GameWords WHERE IsRetired = 0 AND IsPro = 0 AND CategoryId = 18")))
+        while let word = repo.randomUnplayedWord(free) {
+            #expect(!word.isPro && word.categoryId == 18)
+            repo.setPlayed(wordId: word.id, true)
+        }
+        // 4×4 never deals a word longer than 16 letters (the Ukrainian list has one with 18).
+        let uk = GameRepository(database: db) { .ukrainian }
+        #expect(try db.scalarInt("SELECT MAX(length(Word)) FROM GameWords_uk_UA WHERE IsRetired = 0") ?? 0 > 16)
+        #expect(uk.countWords(WordFilter(includePro: true, maxLength: 16)) < uk.countWords(includePro: true))
+        #expect(uk.countWords(WordFilter(includePro: true, maxLength: 16), answered: true) == 0)
+    }
+
+    /// The engine on the real words: a free player in a free category deals that category's words of
+    /// the chosen difficulty first, then the rest of the category, then other categories.
+    @Test func engineFallsBackWhenTheChosenWordsRunOut() throws {
+        let db = try open().database
+        let repo = GameRepository(database: db) { .english }
+        let setup = GameSetup(categoryId: 5, difficulty: .medium, grid: .regular)
+        let exact = repo.countWords(WordFilter(setup: setup, includePro: false))
+        let category = repo.countWords(WordFilter(includePro: false, categoryId: 5, complexity: nil, maxLength: 25))
+        #expect(exact > 0 && category > exact)
+        let engine = GameEngine(data: repo,
+                                hints: HintPolicy(defaults: UserDefaults(suiteName: "db-\(UUID().uuidString)")!,
+                                                  isPro: { false }),
+                                timer: GameTimer(tickInterval: .seconds(3600)),
+                                isPro: { false }, setup: setup)
+        engine.start(mode: .freeplay)
+        var dealt: [GameWord] = [engine.guessWord]
+        for _ in 0..<(category + 3) {
+            engine.skipWord()
+            dealt.append(engine.guessWord)
+        }
+        #expect(dealt.prefix(exact).allSatisfy { $0.categoryId == 5 && $0.complexity == .medium })
+        #expect(dealt.prefix(category).allSatisfy { $0.categoryId == 5 })
+        #expect(dealt[category].categoryId != 5 && dealt[category].complexity == .medium)
+        #expect(dealt.allSatisfy { !$0.isPro })
     }
 
     @Test func playedAndAnsweredFlagsAndScores() throws {

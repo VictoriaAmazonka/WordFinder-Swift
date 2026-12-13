@@ -23,11 +23,17 @@ final class GameRepository: GameDataSource {
 
     // MARK: - Words
 
-    func randomUnplayedWord(includePro: Bool) -> GameWord? {
-        fetchWords("""
+    /// A random unplayed live word that matches `filter` exactly (no fallback: `GameEngine` widens the filter).
+    func randomUnplayedWord(_ filter: WordFilter) -> GameWord? {
+        let (predicate, values) = Self.predicate(filter)
+        return fetchWords("""
             SELECT \(Self.wordColumns) FROM \(words)
-            WHERE IsPlayed = 0 AND IsRetired = 0 AND (IsPro = 0 OR ?) ORDER BY RANDOM() LIMIT 1
-            """, [.int(includePro ? 1 : 0)]).first
+            WHERE IsPlayed = 0 AND IsRetired = 0 AND \(predicate) ORDER BY RANDOM() LIMIT 1
+            """, values).first
+    }
+
+    func randomUnplayedWord(includePro: Bool) -> GameWord? {
+        randomUnplayedWord(WordFilter(includePro: includePro, maxLength: Int(Int32.max)))
     }
 
     func randomWords(count: Int) -> [GameWord] {
@@ -66,6 +72,45 @@ final class GameRepository: GameDataSource {
 
     func countProWords() -> Int {
         count("IsPro = 1")
+    }
+
+    /// Live words matching `filter` (`answered`: only the ones the player has found).
+    func countWords(_ filter: WordFilter, answered: Bool = false) -> Int {
+        let (predicate, values) = Self.predicate(filter)
+        return count(answered ? "IsAnswered = 1 AND \(predicate)" : predicate, values)
+    }
+
+    // MARK: - Categories (Phase 5)
+
+    /// Every category of the current language with its word counts, sorted by name.
+    /// `available` / `found` count the words this player can be dealt (free players: free words only).
+    func categorySummaries(includePro: Bool) -> [CategorySummary] {
+        let sql = """
+            SELECT c.Id, c.Name, c.IsFree,
+                   COUNT(w.Id),
+                   COALESCE(SUM(w.IsPro = 0 OR ?), 0),
+                   COALESCE(SUM(w.IsAnswered = 1 AND (w.IsPro = 0 OR ?)), 0)
+            FROM GameWordCategories\(language.tableSuffix) AS c
+            LEFT JOIN \(words) AS w ON w.CategoryId = c.Id AND w.IsRetired = 0
+            GROUP BY c.Id
+            """
+        let flag = SQLiteDatabase.Value.int(includePro ? 1 : 0)
+        do {
+            return try db.query(sql, [flag, flag]) { row in
+                CategorySummary(id: row.int(0), name: row.string(1), isFree: row.bool(2),
+                                total: row.int(3), available: row.int(4), found: row.int(5))
+            }
+            .filter { $0.total > 0 }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        } catch {
+            log.error("Category query failed: \(String(describing: error), privacy: .public)")
+            return []
+        }
+    }
+
+    /// Ids of the categories open to free players.
+    func freeCategoryIds() -> Set<Int> {
+        Set((try? db.query("SELECT Id FROM GameWordCategories\(language.tableSuffix) WHERE IsFree = 1") { $0.int(0) }) ?? [])
     }
 
     // MARK: - Scores
@@ -119,6 +164,21 @@ final class GameRepository: GameDataSource {
             log.error("Word query failed: \(String(describing: error), privacy: .public)")
             return []
         }
+    }
+
+    /// SQL condition for a filter (without `IsRetired`, which every query adds). Values are bound.
+    private static func predicate(_ filter: WordFilter) -> (String, [SQLiteDatabase.Value]) {
+        var parts = ["(IsPro = 0 OR ?)", "length(Word) <= ?"]
+        var values: [SQLiteDatabase.Value] = [.int(filter.includePro ? 1 : 0), .int(filter.maxLength)]
+        if let categoryId = filter.categoryId {
+            parts.append("CategoryId = ?")
+            values.append(.int(categoryId))
+        }
+        if let complexity = filter.complexity {
+            parts.append("Complexity = ?")
+            values.append(.int(complexity.rawValue))
+        }
+        return (parts.joined(separator: " AND "), values)
     }
 
     /// Counts live words only: retired words keep their progress but are never dealt or counted.

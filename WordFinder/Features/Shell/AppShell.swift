@@ -94,6 +94,7 @@ struct AppShell: View {
                     .navigationDestination(for: Route.self) { route in
                         Group {
                             switch route {
+                            case .categories: CategoriesView()
                             case .game(let mode, _): GameView(mode: mode)
                             case .gameOver(let result): GameOverView(result: result)
                             }
@@ -122,10 +123,15 @@ struct AppShell: View {
         guard let screen = DebugLaunch.screen else { return }
         switch screen {
         case .home, .classic: router.tab = .play
+        case .categories: router.showCategories()
         case .daily: router.tab = .daily
         case .words: router.tab = .words
         case .me: router.tab = .me
-        case .game, .outOfHints: router.startGame(.timed(minutes: 2))
+        case .game, .outOfHints:
+            if let grid = DebugLaunch.grid {
+                app.settings.gameSetup.grid = grid
+            }
+            router.startGame(.timed(minutes: 2))
         case .gameOver:
             router.tab = .play
             router.path = [.gameOver(DebugLaunch.sampleResult)]

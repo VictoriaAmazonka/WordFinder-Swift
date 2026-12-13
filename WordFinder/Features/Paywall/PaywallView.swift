@@ -12,6 +12,8 @@ struct PaywallView: View {
 
     @State private var freeWords = 0
     @State private var totalWords = 0
+    @State private var freeCategories = 0
+    @State private var totalCategories = 0
     @State private var isLoadingPrice = true
     @State private var hasLoggedShown = false
 
@@ -65,6 +67,8 @@ struct PaywallView: View {
             if let repository = app.repository {
                 freeWords = repository.countWords(includePro: false)
                 totalWords = repository.countWords(includePro: true)
+                freeCategories = repository.freeCategoryIds().count
+                totalCategories = repository.categorySummaries(includePro: true).count
             }
             app.store.clearStatus()
             await app.store.loadProduct()
@@ -109,8 +113,12 @@ struct PaywallView: View {
                           free: .text(HintPolicy.freePerWord.formatted()),
                           premium: .strong(HintPolicy.proPerWord.formatted())))
         // Phase 5: category choice, Hard mode and other grid sizes.
-        rows.append(.init(title: L10n.paywallRowCategories, free: .none, premium: .soon))
-        rows.append(.init(title: L10n.paywallRowHardModes, free: .none, premium: .soon))
+        if totalCategories > 0 {
+            rows.append(.init(title: L10n.paywallRowCategories,
+                              free: .text(freeCategories.formatted()),
+                              premium: .strong(L10n.categoriesPaywallAll(totalCategories))))
+        }
+        rows.append(.init(title: L10n.paywallRowHardModes, free: .none, premium: .check))
         // Phases 7 and 10.
         rows.append(.init(title: L10n.paywallRowDailyArchive, free: .none, premium: .soon))
         // True today and after ads arrive (Phase 8): Premium never sees or loads an ad.

@@ -20,8 +20,8 @@ import Observation
 ///      "new best"), not in the first session, and at most once every `newBestCooldown` (3 days).
 /// - `softSessionSourceIfDue()` (AppShell, on Home when not in a game): `.softSession` once ever,
 ///   from the 3rd session on.
-/// - `lockedContent(_:)`: Phase 5 hook for locked categories / difficulties (player-initiated, so it
-///   is not rate-limited, but still never for Premium).
+/// - `lockedContent(_:)`: a locked category, difficulty or grid size on Categories & difficulty
+///   (player-initiated, so it is not rate-limited, but still never for Premium).
 @Observable
 final class PaywallTriggers {
     enum Key {
@@ -125,11 +125,14 @@ final class PaywallTriggers {
         return markShown(.softSession)
     }
 
-    /// Phase 5 hook: the source to open when the player taps a locked category or difficulty,
+    /// Locked-content sources (Categories & difficulty).
+    static let lockedSources: Set<PaywallSource> = [.lockedCategory, .lockedDifficulty, .lockedGrid]
+
+    /// The source to open when the player taps a locked category, difficulty or grid size,
     /// or `nil` for Premium players (nothing is locked for them).
     func lockedContent(_ source: PaywallSource) -> PaywallSource? {
         guard !isPro() else { return nil }
-        assert(source == .lockedCategory || source == .lockedDifficulty, "Use a locked-content source")
+        assert(Self.lockedSources.contains(source), "Use a locked-content source")
         return source
     }
 

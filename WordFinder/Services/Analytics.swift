@@ -7,6 +7,10 @@ enum AnalyticsEvent: Equatable {
     case legacyDataImported
     case gameStarted(mode: GameMode)
     case gameFinished(mode: GameMode, score: Int, isRecord: Bool)
+    /// Sent with `gameStarted`: the Categories & difficulty choice the game uses (Phase 5).
+    case gameSetup(GameSetup)
+    /// A free player tapped a Premium option on Categories & difficulty (the paywall opens next).
+    case lockedOptionTapped(LockedOption)
     case hintsExhausted(isPro: Bool)
     case freeWordsExhausted
     case paywallShown(source: PaywallSource)
@@ -28,6 +32,8 @@ enum AnalyticsEvent: Equatable {
         case .legacyDataImported: "legacy_data_imported"
         case .gameStarted: "game_started"
         case .gameFinished: "game_finished"
+        case .gameSetup: "game_setup"
+        case .lockedOptionTapped: "locked_option_tapped"
         case .hintsExhausted: "hints_exhausted"
         case .freeWordsExhausted: "free_words_exhausted"
         case .paywallShown: "paywall_shown"
@@ -51,6 +57,10 @@ enum AnalyticsEvent: Equatable {
         case .gameFinished(let mode, let score, let isRecord):
             ["mode": "\(mode.storedDuration)", "score": "\(score)", "is_record": "\(isRecord)"]
         case .hintsExhausted(let isPro): ["is_pro": "\(isPro)"]
+        case .gameSetup(let setup):
+            ["category": setup.categoryId.map(String.init) ?? "all", "difficulty": setup.difficulty.analyticsValue,
+             "grid": "\(setup.grid.side)"]
+        case .lockedOptionTapped(let option): ["kind": option.kind, "value": option.value]
         case .paywallShown(let source), .purchaseStarted(let source): ["source": source.rawValue]
         case .purchaseFailed(let reason): ["reason": reason]
         case .contentUpdated(let version, let words): ["version": "\(version)", "words": "\(words)"]
@@ -66,6 +76,10 @@ enum AnalyticsEvent: Equatable {
         case .gameStarted(let mode): ["mode": .int(mode.storedDuration)]
         case .gameFinished(let mode, let score, let isRecord):
             ["mode": .int(mode.storedDuration), "score": .int(score), "is_record": .bool(isRecord)]
+        case .gameSetup(let setup):
+            ["category": setup.categoryId.map { .int($0) } ?? .string("all"),
+             "difficulty": .string(setup.difficulty.analyticsValue), "grid": .int(setup.grid.side)]
+        case .lockedOptionTapped(let option): ["kind": .string(option.kind), "value": .string(option.value)]
         case .paywallShown(let source), .purchaseStarted(let source): ["source": .string(source.rawValue)]
         case .purchaseFailed(let reason): ["reason": .string(String(reason.prefix(100)))]
         case .contentUpdated(let version, let words): ["version": .int(version), "words": .int(words)]
@@ -100,6 +114,50 @@ enum AnalyticsValue: Equatable, Sendable {
     }
 }
 
+/// A Premium option on Categories & difficulty (`locked_option_tapped`).
+enum LockedOption: Equatable, Sendable {
+    case difficulty(Complexity)
+    case grid(GridSize)
+    /// `nil`: the "+N more with Premium" tile.
+    case category(Int?)
+
+    var kind: String {
+        switch self {
+        case .difficulty: "difficulty"
+        case .grid: "grid"
+        case .category: "category"
+        }
+    }
+
+    var value: String {
+        switch self {
+        case .difficulty(let complexity): complexity.analyticsValue
+        case .grid(let grid): "\(grid.side)x\(grid.side)"
+        case .category(let id): id.map(String.init) ?? "more"
+        }
+    }
+
+    /// The paywall source this tap opens.
+    var paywallSource: PaywallSource {
+        switch self {
+        case .difficulty: .lockedDifficulty
+        case .grid: .lockedGrid
+        case .category: .lockedCategory
+        }
+    }
+}
+
+extension Complexity {
+    /// Stable analytics value (`easy`, `medium`, `hard`, as in `Content/*.csv`).
+    var analyticsValue: String {
+        switch self {
+        case .easy: "easy"
+        case .medium: "medium"
+        case .hard: "hard"
+        }
+    }
+}
+
 /// Where the paywall was opened from.
 /// Raw values are the `source` parameter of `paywall_shown` / `purchase_started`; never rename them.
 enum PaywallSource: String, Identifiable, CaseIterable {
@@ -118,6 +176,8 @@ enum PaywallSource: String, Identifiable, CaseIterable {
     /// Tapping a locked (Premium) category or difficulty (Phase 5 hooks).
     case lockedCategory = "locked_category"
     case lockedDifficulty = "locked_difficulty"
+    /// Tapping a locked grid size, 4×4 or 6×6 (Phase 5).
+    case lockedGrid = "locked_grid"
     /// Soft paywall on the 3rd session.
     case softSession = "soft_session"
     /// Premium entry points on Home / Me.

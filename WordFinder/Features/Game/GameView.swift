@@ -284,6 +284,7 @@ struct GameView: View {
     private func grid(_ shown: DisplayedWord, _ engine: GameEngine) -> some View {
         GameBoard(
             board: shown.board,
+            size: engine.gridSize,
             isInteractive: held == nil,
             dropsIn: boardMotion == .drop,
             hintTrigger: hintCount,
@@ -296,7 +297,7 @@ struct GameView: View {
                           ? .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                         removal: .move(edge: .leading).combined(with: .opacity))
                           : .asymmetric(insertion: .identity, removal: .opacity))
-            .frame(maxWidth: GameBoard.maxWidth)
+            .frame(maxWidth: GameBoard.maxWidth(for: engine.gridSize))
             .overlay(alignment: .bottom) {
                 if let toast {
                     toastView(toast)
@@ -561,10 +562,14 @@ struct GameView: View {
     private func startIfNeeded() {
         guard engine == nil, let repository = app.repository else { return }
         let store = app.store
+        // Options that are locked again (e.g. after a refund) fall back to the standard ones.
+        let locks = SetupLocks(isPro: store.isPro, freeCategoryIds: repository.freeCategoryIds())
+        let setup = locks.effective(app.settings.gameSetup)
         let engine = GameEngine(
             data: repository,
             hints: HintPolicy(isPro: { store.isPro }),
-            isPro: { store.isPro })
+            isPro: { store.isPro },
+            setup: setup)
         engine.onEvent = { [weak engine] event in
             guard let engine else { return }
             handle(event, engine)
@@ -572,6 +577,8 @@ struct GameView: View {
         boardMotion = .drop
         self.engine = engine
         app.analytics.track(.gameStarted(mode: mode))
+        app.analytics.track(.gameSetup(setup))
+        app.settings.lastMode = mode
         engine.start(mode: mode)
 
         if app.settings.isFirstGame {

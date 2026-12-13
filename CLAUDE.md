@@ -18,9 +18,10 @@ xcodebuild -project WordFinderApp.xcodeproj -scheme WordFinder -destination 'pla
 The scheme uses `WordFinder.storekit` for local purchases. If `name=iPhone 17 Pro` is not found, use `-destination 'id=<udid>'`
 from `xcrun simctl list devices`.
 
-DEBUG launch argument `-wfScreen <home|daily|words|me|classic|game|outOfHints|gameOver|paywall|howToPlay>` opens a screen directly
+DEBUG launch argument `-wfScreen <home|daily|words|me|classic|categories|game|outOfHints|gameOver|paywall|howToPlay>` opens a screen directly
 (add `-IsFirstGame '<false/>'` to skip How to play) — use it with `xcrun simctl launch` for screenshots.
-More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWord|hint|solved` (with `-wfScreen game`), `-wfPaywallSource <raw value>`,
+More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWord|hint|solved` (with `-wfScreen game`),
+`-wfGrid 4|5|6` (with `-wfScreen game`; 4×4/6×6 need `-IsPro '<true/>'`), `-Language 0|1` (word language), `-wfPaywallSource <raw value>`,
 `-IsPro '<true/>' -IsFounder '<true/>'` (Me with the Founder card). `-wfScreen gameOver` opens the automatic paywall after ~1.5 s.
 
 ## Layout
@@ -29,15 +30,15 @@ More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWo
 |---|---|
 | `WordFinder/Core/Grid` | `WordFitter`, `LetterGrid`, seedable RNG (`WordFitter.swift`) |
 | `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
-| `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult` |
-| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 3), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
+| `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult`, `CategorySummary`; `GameSetup.swift` (`GridSize`, `GameSetup`, `SetupLocks`, `WordFilter`) |
+| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 4), `DatabaseBootstrap`, content sync, legacy import, `ContentPack` (remote packs: decode, apply, cache) |
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics`, `RemoteContentService` (new words from Firebase) |
-| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
-| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`), `Components/`, `DesignSystemGallery.swift` |
+| `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Categories, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
+| `WordFinder/Features/Common` | Design system: `Theme.swift` (`Ink.*` tokens), `Typography.swift`, `Motion.swift` (+ `Motion+GameOver.swift`, `Motion+Paywall.swift`, `Motion+Categories.swift`), `Components/`, `DesignSystemGallery.swift` |
 | `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous), `FirebaseContentSource` (word packs) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
-| `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent tests |
+| `WordFinderTests` | WordFitter, GameEngine, GameSetup (locks, filters, grid sizes), HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings, RemoteContent tests |
 | `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
 | `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats`, `publish` (Admin SDK in a venv, `requirements.txt`); tests `test_wordgen.py` |
 | `firebase/`, `firebase.json` | Firestore and Storage security rules, emulator rules tests (`firebase/tests`) |
@@ -69,6 +70,8 @@ More DEBUG arguments: `-wfNewWords N` (Home banner, Me row), `-wfGameState midWo
   change its word only through `corrections.csv`. A pack format change bumps `format` and `minAppBuild`.
   `RemoteContentService.Keys` (`RemoteContentVersion`, `RemoteContentLastCheck`, `RemoteContentHistory`,
   `RemoteContentBanner`) are stored `UserDefaults` keys: never rename them.
+- **Game setup** (Phase 5) is stored under `GameSetup.Category` (absent = all words), `GameSetup.Difficulty`,
+  `GameSetup.Grid` and `GameSetup.LastMode` (`AppSettings.SetupKey`): never rename them.
 
 ## Design: "Ink & Ember"
 
@@ -239,7 +242,26 @@ Original plan:
   stays local, never in git). Firestore/Storage rules: public read of `content/**`, no client writes.
 - **Done when:** publishing 150 words from the tool reaches a TestFlight build without an app update.
 
-### Phase 5: Categories, difficulty, grid sizes (≈1 week) → release 2.2
+### Phase 5: Categories, difficulty, grid sizes (≈1 week) → release 2.2 — done
+Result: Categories & difficulty screen (`Features/Categories`, `Route.categories`, Home "Categories & difficulty" link and a
+setup row in the Classic sheet); 4×4 / 5×5 / 6×6 boards; schema v4 adds `IsFree` to the category tables. Open: the
+mockup's "Survival"/"Multi-word" cards stay "Soon".
+Conventions from Phase 5:
+- `GameSetup` (category or all words, difficulty, grid) is the player's choice for every Quick play game; default
+  `.standard` = all words, Medium, 5×5. `SetupLocks.effective(_:)` puts options that are locked again (refund) back to
+  standard before a game; the stored choice is not rewritten.
+- Premium: Hard, 4×4, 6×6 and every category except the 5 with `is_free = 1` in `Content/categories.csv` (`wordgen check`
+  requires exactly 5). Free players are dealt free words only (`IsPro = 0`), also in "All words"; ≈60 % of the 200 free
+  words are in the free categories, the rest (1.x free words) stay reachable through "All words".
+- Locked taps go through `PaywallTriggers.lockedContent(_:)` with `.lockedCategory`, `.lockedDifficulty` or `.lockedGrid`
+  (`locked_grid`, new) and log `locked_option_tapped(kind, value)`; every game logs `game_setup(category, difficulty, grid)`.
+- Dealing: `WordFilter` (Premium access, category, difficulty, max length = tiles on the board). When the exact choice
+  runs out the engine widens it (`WordFilter.fallbacks`): any difficulty in the category, then the difficulty in all
+  categories, then all words; Premium access and board size never widen. Only then are skipped words reset.
+- `GameEngine(setup:)` owns `gridSize`; `makeBoard` gets the side; `areAdjacent(_:_:size:)` takes it. Board tiles:
+  4×4 72 pt, 5×5 60 pt (mockup), 6×6 52 pt with a 6 pt gap (`GameBoard.layout(for:)`).
+- Category names follow the word language (they come from the word tables), like the Game chip.
+Original plan:
 - Categories & difficulty screen per mockup; filters in `GameRepository` (category, complexity).
 - `WordFitter` for 4×4 and 6×6 (`GameEngine.gridSize` becomes a parameter). Hard, 4×4, 6×6 and
   25 of 30 categories are Premium; tapping a locked one opens the paywall.

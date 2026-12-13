@@ -36,6 +36,18 @@ final class AppSettings {
         static let isFirstGame = "IsFirstGame"
     }
 
+    /// Phase 5 keys (new in 2.2; stored values, never rename them).
+    enum SetupKey {
+        /// Category id; absent = all words.
+        static let category = "GameSetup.Category"
+        /// `Complexity` raw value.
+        static let difficulty = "GameSetup.Difficulty"
+        /// Grid side: 4, 5 or 6.
+        static let grid = "GameSetup.Grid"
+        /// `GameMode.storedDuration` of the last Quick play game (the Categories screen's Start plays it).
+        static let lastMode = "GameSetup.LastMode"
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     var language: Language { didSet { defaults.set(language.rawValue, forKey: Key.language) } }
@@ -43,6 +55,23 @@ final class AppSettings {
     var vibrate: Bool { didSet { defaults.set(vibrate, forKey: Key.vibrate) } }
     var click: Bool { didSet { defaults.set(click, forKey: Key.click) } }
     var isFirstGame: Bool { didSet { defaults.set(isFirstGame, forKey: Key.isFirstGame) } }
+    /// The player's choice on Categories & difficulty, as stored (it may hold options that are locked
+    /// again, e.g. after a refund: use `SetupLocks.effective(_:)` before playing).
+    var gameSetup: GameSetup {
+        didSet {
+            if let categoryId = gameSetup.categoryId {
+                defaults.set(categoryId, forKey: SetupKey.category)
+            } else {
+                defaults.removeObject(forKey: SetupKey.category)
+            }
+            defaults.set(gameSetup.difficulty.rawValue, forKey: SetupKey.difficulty)
+            defaults.set(gameSetup.grid.rawValue, forKey: SetupKey.grid)
+        }
+    }
+    /// The mode the Categories screen's Start button plays (the last Quick play mode; Classic 2 min at first).
+    var lastMode: GameMode {
+        didSet { defaults.set(lastMode.storedDuration, forKey: SetupKey.lastMode) }
+    }
 
     /// - Parameter preferredLocalization: the app's resolved UI language (respects the per-app language setting);
     ///   used only for new players, who have no stored `Language` yet.
@@ -54,6 +83,18 @@ final class AppSettings {
         vibrate = defaults.object(forKey: Key.vibrate) as? Bool ?? true
         click = defaults.object(forKey: Key.click) as? Bool ?? true
         isFirstGame = defaults.object(forKey: Key.isFirstGame) as? Bool ?? true
+        gameSetup = Self.storedSetup(defaults: defaults)
+        lastMode = (defaults.object(forKey: SetupKey.lastMode) as? Int).map(GameMode.init(storedDuration:))
+            ?? .timed(minutes: 2)
+    }
+
+    static func storedSetup(defaults: UserDefaults) -> GameSetup {
+        let standard = GameSetup.standard
+        return GameSetup(
+            categoryId: defaults.object(forKey: SetupKey.category) as? Int,
+            difficulty: (defaults.object(forKey: SetupKey.difficulty) as? Int).flatMap(Complexity.init(rawValue:))
+                ?? standard.difficulty,
+            grid: (defaults.object(forKey: SetupKey.grid) as? Int).flatMap(GridSize.init(rawValue:)) ?? standard.grid)
     }
 
     /// A stored choice (including MAUI players' `Language`) always wins. Without one, the word language

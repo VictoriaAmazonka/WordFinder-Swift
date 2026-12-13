@@ -2,7 +2,8 @@
 import Foundation
 
 /// DEBUG-only launch argument `-wfScreen <name>` that opens one screen directly (for screenshots):
-/// home, daily, words, me, game (2-minute game), outOfHints (game + Out-of-hints sheet), gameOver (sample result), paywall, howToPlay, classic (Home + duration sheet).
+/// home, daily, words, me, game (2-minute game), outOfHints (game + Out-of-hints sheet), gameOver (sample result), paywall, howToPlay, classic (Home + duration sheet),
+/// categories (Categories & difficulty).
 enum DebugLaunch {
     enum Screen: String {
         case home, daily, words, me, game, gameOver, paywall, howToPlay
@@ -10,11 +11,19 @@ enum DebugLaunch {
         case outOfHints
         /// Home with the Classic duration sheet open.
         case classic
+        /// Categories & difficulty.
+        case categories
     }
 
     /// Read from the launch arguments (`-wfScreen me` lands in the arguments domain of `UserDefaults`).
     static var screen: Screen? {
         UserDefaults.standard.string(forKey: "wfScreen").flatMap(Screen.init(rawValue:))
+    }
+
+    /// `-wfGrid 4|5|6` with `-wfScreen game`: stores that grid size before the game starts
+    /// (a locked size still falls back to 5×5 for free players: add `-IsPro '<true/>'`).
+    static var grid: GridSize? {
+        GridSize(rawValue: UserDefaults.standard.integer(forKey: "wfGrid")) // launch arguments arrive as strings
     }
 
     /// Source for `-wfScreen paywall` (`-wfPaywallSource <raw value>`, e.g. `soft_session`; default `settings`).

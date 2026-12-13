@@ -180,9 +180,9 @@ enum ContentPackApplier {
         for category in pack.categories {
             let name = language == .english ? category.nameEn : category.nameUk
             try db.execute("""
-                INSERT INTO \(categories) (Id, Name) VALUES (?, ?)
-                ON CONFLICT (Id) DO UPDATE SET Name = excluded.Name
-                """, [.int(category.id), .text(name)])
+                INSERT INTO \(categories) (Id, Name, IsFree) VALUES (?, ?, ?)
+                ON CONFLICT (Id) DO UPDATE SET Name = excluded.Name, IsFree = excluded.IsFree
+                """, [.int(category.id), .text(name), .int(category.isFree == 1 ? 1 : 0)])
         }
 
         var added = 0

@@ -83,6 +83,8 @@ final class AppModel {
 
 /// Destinations pushed on the Play tab's stack. Game and Game over are full screen (the tab bar hides).
 enum Route: Hashable {
+    /// Categories & difficulty (Phase 5). The tab bar hides here too (the mockup has none).
+    case categories
     case game(GameMode, id: UUID)
     case gameOver(GameResult)
 }
@@ -104,7 +106,7 @@ final class Router {
     /// Paywall presented over the whole app (`nil` = hidden).
     var paywallSource: PaywallSource?
 
-    /// True while a full-screen route (Game, Game over) is on the Play stack.
+    /// True while a full-screen route (Categories, Game, Game over) is on the Play stack.
     var isTabBarHidden: Bool { tab == .play && !path.isEmpty }
 
     func push(_ route: Route) {
@@ -113,6 +115,15 @@ final class Router {
     }
 
     func popToRoot() { path.removeAll() }
+
+    func pop() {
+        if !path.isEmpty { path.removeLast() }
+    }
+
+    func showCategories() {
+        tab = .play
+        path = [.categories]
+    }
 
     func startGame(_ mode: GameMode) {
         tab = .play

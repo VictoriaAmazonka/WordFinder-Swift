@@ -65,10 +65,13 @@ struct HomeView: View {
         .animation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner,
                    value: app.remoteContent.bannerCounts)
         .wfSheet(isPresented: $isChoosingDuration) {
-            ClassicDurationSheet { mode in
+            ClassicDurationSheet(onStart: { mode in
                 isChoosingDuration = false
                 router.startGame(mode)
-            }
+            }, onSetup: {
+                isChoosingDuration = false
+                router.showCategories()
+            })
         }
     }
 
@@ -94,13 +97,18 @@ struct HomeView: View {
     // MARK: - Quick play
 
     private var categoriesLink: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Button {
+            app.feedback.tap()
+            router.showCategories()
+        } label: {
             Text(L10n.shellCategories)
                 .textStyle(.calloutStrong)
                 .foregroundStyle(Ink.teal)
-            SoonChip()
+                .frame(minHeight: Ink.Size.minTouch)
+                .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .padding(.vertical, -12) // keeps the 44 pt touch target without moving the section header
     }
 
     private var modeGrid: some View {
@@ -318,6 +326,8 @@ private struct ModeTile: View {
 /// Bottom sheet for Classic: pick 2 · 5 · 10 minutes (shows the best score for each).
 private struct ClassicDurationSheet: View {
     let onStart: (GameMode) -> Void
+    /// Opens Categories & difficulty.
+    let onSetup: () -> Void
 
     @Environment(AppModel.self) private var app
     private let durations = [2, 5, 10]
@@ -354,8 +364,47 @@ private struct ClassicDurationSheet: View {
                     durationButton(minutes)
                 }
             }
+
+            setupRow
+                .padding(.top, 12)
         }
         .padding(.bottom, 8)
+    }
+
+    /// The current Categories & difficulty choice; opens the screen.
+    private var setupRow: some View {
+        Button {
+            app.feedback.tap()
+            onSetup()
+        } label: {
+            HStack(spacing: 8) {
+                Text(setupSummary)
+                    .textStyle(.calloutStrong)
+                    .foregroundStyle(Ink.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                Text(L10n.categoriesChange)
+                    .textStyle(.calloutStrong)
+                    .foregroundStyle(Ink.teal)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: Ink.Size.button)
+            .background(Ink.surfaceRaised, in: RoundedRectangle(cornerRadius: Ink.Radius.button, style: .continuous))
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityLabel(Text("\(L10n.shellCategories): \(setupSummary)"))
+    }
+
+    /// "All words · Medium · 5×5", with locked options shown as they will be played.
+    private var setupSummary: String {
+        guard let repository = app.repository else { return "" }
+        let locks = SetupLocks(isPro: app.store.isPro, freeCategoryIds: repository.freeCategoryIds())
+        let setup = locks.effective(app.settings.gameSetup)
+        let category = setup.categoryId.flatMap { id in
+            repository.categorySummaries(includePro: true).first { $0.id == id }?.name
+        } ?? L10n.categoriesAllWords
+        return [category, L10n.gameComplexity(setup.difficulty), L10n.gridLabel(setup.grid)].joined(separator: " · ")
     }
 
     private func durationButton(_ minutes: Int) -> some View {

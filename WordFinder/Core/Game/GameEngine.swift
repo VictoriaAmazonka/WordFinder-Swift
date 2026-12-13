@@ -4,7 +4,8 @@ import Observation
 /// Data the game loop needs. `GameRepository` implements it; tests use an in-memory fake.
 protocol GameDataSource: AnyObject {
     var language: Language { get }
-    func randomUnplayedWord(includePro: Bool) -> GameWord?
+    /// A random unplayed live word matching `filter` exactly (the engine widens the filter itself).
+    func randomUnplayedWord(_ filter: WordFilter) -> GameWord?
     func randomWords(count: Int) -> [GameWord]
     func setPlayed(wordId: Int, _ value: Bool)
     /// Marks played-but-unanswered words as unplayed. Returns how many changed.
@@ -64,8 +65,14 @@ struct Tile: Identifiable, Equatable {
 /// views animate from the state changes and `onEvent`, the engine never sleeps or waits.
 @Observable
 final class GameEngine {
-    static let gridSize = 5
+    /// The classic board side (5×5).
+    static let defaultGridSize = GridSize.regular.side
     let hintPenaltySeconds = 5
+
+    /// Category, difficulty and board size of this game (Phase 5).
+    let setup: GameSetup
+    /// Tiles per side: 4, 5 or 6.
+    var gridSize: Int { setup.grid.side }
 
     private(set) var tiles: [Tile]
     /// The player's answer as tile indices. `nil` is a gap left by removing a letter.
@@ -91,7 +98,8 @@ final class GameEngine {
 
     @ObservationIgnored private let data: any GameDataSource
     @ObservationIgnored private let isPro: () -> Bool
-    @ObservationIgnored private var makeBoard: (String, [String], Language) -> [PlacedLetter]
+    /// (target, noise words, language, grid side) -> row-major board.
+    @ObservationIgnored private var makeBoard: (String, [String], Language, Int) -> [PlacedLetter]
     /// True once the player selected a letter or used a hint on the current word.
     @ObservationIgnored private var isCurrentWordTouched = false
 
@@ -99,15 +107,19 @@ final class GameEngine {
          hints: HintPolicy,
          timer: GameTimer = GameTimer(),
          isPro: @escaping () -> Bool,
-         makeBoard: ((String, [String], Language) -> [PlacedLetter])? = nil) {
+         setup: GameSetup = .standard,
+         makeBoard: ((String, [String], Language, Int) -> [PlacedLetter])? = nil) {
         self.data = data
         self.hints = hints
         self.timer = timer
         self.isPro = isPro
-        self.makeBoard = makeBoard ?? { target, noise, language in
-            WordFitter.makeBoard(target: target, noise: noise, language: language, rng: SystemRandomNumberGenerator())
+        self.setup = setup
+        self.makeBoard = makeBoard ?? { target, noise, language, size in
+            WordFitter.makeBoard(target: target, noise: noise, language: language, gridSize: size,
+                                 rng: SystemRandomNumberGenerator())
         }
-        let blank = WordFitter.makeBoard(target: "", noise: [], language: data.language, rng: SystemRandomNumberGenerator())
+        let blank = WordFitter.makeBoard(target: "", noise: [], language: data.language, gridSize: setup.grid.side,
+                                         rng: SystemRandomNumberGenerator())
         tiles = blank.map(Tile.init)
         timer.onTimeOver = { [weak self] in self?.endGame() }
     }
@@ -142,7 +154,7 @@ final class GameEngine {
     }
 
     /// 8-neighbour adjacency on the square grid.
-    static func areAdjacent(_ a: Int, _ b: Int, size: Int = gridSize) -> Bool {
+    static func areAdjacent(_ a: Int, _ b: Int, size: Int = defaultGridSize) -> Bool {
         guard a != b, a >= 0, b >= 0, a < size * size, b < size * size else { return false }
         return abs(a / size - b / size) <= 1 && abs(a % size - b % size) <= 1
     }
@@ -159,11 +171,16 @@ final class GameEngine {
         timer.start(seconds: mode.seconds)
     }
 
-    /// Picks the next unplayed word. Ends the game when every word has been answered.
+    /// The words this game deals, before any widening (see `WordFilter.fallbacks`).
+    var wordFilter: WordFilter { WordFilter(setup: setup, includePro: isPro()) }
+
+    /// Picks the next unplayed word for the setup. When the chosen words run out the filter widens
+    /// (`WordFilter.fallbacks`); when every level is played out, skipped words come back
+    /// (`resetPlayed`). Ends the game when every word that fits has been answered.
     func nextWord() {
-        var word = data.randomUnplayedWord(includePro: isPro())
+        var word = dealWord()
         if word == nil, data.resetPlayed() > 0 {
-            word = data.randomUnplayedWord(includePro: isPro())
+            word = dealWord()
         }
         guard let word else {
             endGame()
@@ -175,8 +192,8 @@ final class GameEngine {
         hintedTile = nil
         hintsUsedThisWord = 0
         isCurrentWordTouched = false
-        let noise = data.randomWords(count: 5).map(\.word)
-        tiles = makeBoard(word.word, noise, data.language).map(Tile.init)
+        let noise = data.randomWords(count: gridSize).map(\.word)
+        tiles = makeBoard(word.word, noise, data.language, gridSize).map(Tile.init)
         hints.prepare(forWordLength: word.word.count)
         wordSerial += 1
     }
@@ -223,7 +240,7 @@ final class GameEngine {
             return toggle(last)
         }
         guard !tiles[index].isChecked else { return false }
-        if let last = path.last, !Self.areAdjacent(last, index) { return false }
+        if let last = path.last, !Self.areAdjacent(last, index, size: gridSize) { return false }
         guard toggle(index) else { return false }
         checkAnswer()
         return true
@@ -304,6 +321,13 @@ final class GameEngine {
 
     // MARK: - Internals
 
+    private func dealWord() -> GameWord? {
+        for filter in wordFilter.fallbacks {
+            if let word = data.randomUnplayedWord(filter) { return word }
+        }
+        return nil
+    }
+
     /// Adds or removes a tile from the answer. Returns false if nothing changed.
     @discardableResult
     private func toggle(_ index: Int) -> Bool {
@@ -371,7 +395,7 @@ final class GameEngine {
         let free = tiles.indices.filter { !tiles[$0].isChecked && tiles[$0].letter == letter }
         let last = selectedPath.last
         return free.first { tiles[$0].isMain && tiles[$0].letterIndex == position }
-            ?? free.first { candidate in last.map { Self.areAdjacent($0, candidate) } ?? false }
+            ?? free.first { candidate in last.map { Self.areAdjacent($0, candidate, size: gridSize) } ?? false }
             ?? free.first { tiles[$0].isMain }
             ?? free.first
     }

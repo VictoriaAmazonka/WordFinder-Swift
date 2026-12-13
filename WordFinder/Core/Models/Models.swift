@@ -41,6 +41,20 @@ struct WordCategory: Identifiable, Hashable, Sendable {
     let name: String
 }
 
+/// A category with its live word counts (Categories & difficulty screen).
+struct CategorySummary: Identifiable, Hashable, Sendable {
+    let id: Int
+    let name: String
+    /// Open to free players (`IsFree`).
+    let isFree: Bool
+    /// Every live word in the category.
+    let total: Int
+    /// Live words this player can be dealt (free players: free words only).
+    let available: Int
+    /// Of `available`, the ones the player has found.
+    let found: Int
+}
+
 struct GameWord: Identifiable, Hashable, Sendable {
     let id: Int
     let word: String

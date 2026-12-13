@@ -69,6 +69,7 @@ NEW_MIN_ID = 1001            # first id for words added in 2.x
 MIN_LEN, MAX_LEN_5x5 = 4, 10  # longer words are tagged for the 6x6 grid
 MAX_CLUE_WORDS = 12
 MIN_CATEGORY_WORDS = 50
+FREE_CATEGORIES = 5           # categories open to free players (the app locks the rest, Phase 5)
 LETTER_COUNT = re.compile(r"\d+\s*(letter|літер|букв)", re.IGNORECASE)
 CLUE_TOKENS = re.compile(r"[\w'’ʼ-]+")
 
@@ -186,6 +187,10 @@ def check(baseline_ref: str | None = "HEAD", quiet=False) -> tuple[list[str], li
     for c in categories:
         if not c["name_en"].strip() or not c["name_uk"].strip():
             errors.append(f"categories.csv: category {c['id']} needs name_en and name_uk")
+        if c["is_free"] not in (0, 1):
+            errors.append(f"categories.csv: category {c['id']} is_free must be 0 or 1")
+    if (free := sum(1 for c in categories if c["is_free"] == 1)) != FREE_CATEGORIES:
+        errors.append(f"categories.csv: {free} free categories (must be {FREE_CATEGORIES})")
 
     for lang, (_, _, alphabet) in LANGS.items():
         rows = load_words(lang)
@@ -277,7 +282,8 @@ def create_schema(con: sqlite3.Connection) -> None:
     for lang, (_, s, _) in LANGS.items():
         con.execute(f"""CREATE TABLE "GameWordCategories{s}" (
     "Id" INTEGER NOT NULL CONSTRAINT "PK_GameWordCategories{s}" PRIMARY KEY AUTOINCREMENT,
-    "Name" TEXT NULL
+    "Name" TEXT NULL,
+    "IsFree" INTEGER NOT NULL DEFAULT 0
 )""")
         con.execute(f"""CREATE TABLE "GameWords{s}" (
     "Id" INTEGER NOT NULL CONSTRAINT "PK_GameWords{s}" PRIMARY KEY AUTOINCREMENT,
@@ -313,8 +319,9 @@ def build_db(path: str) -> None:
     con.execute("PRAGMA journal_mode = DELETE")
     create_schema(con)
     for lang, (_, s, _) in LANGS.items():
-        con.executemany(f"INSERT INTO GameWordCategories{s} (Id, Name) VALUES (?, ?)",
-                        [(c["id"], c["name_" + lang]) for c in sorted(categories, key=lambda c: c["id"])])
+        con.executemany(f"INSERT INTO GameWordCategories{s} (Id, Name, IsFree) VALUES (?, ?, ?)",
+                        [(c["id"], c["name_" + lang], int(c["is_free"]))
+                         for c in sorted(categories, key=lambda c: c["id"])])
         con.executemany(f"""INSERT INTO GameWords{s} (Id, Word, Description, IsPlayed, IsAnswered, IsPro, CategoryId,
                             Complexity, EasierClue, Translation, AddedInVersion, IsDaily, IsRetired)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", list(word_tuples(load_words(lang))))
@@ -330,7 +337,7 @@ def db_rows(path: str):
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     out = {}
     for lang, (_, s, _) in LANGS.items():
-        out[f"categories{s}"] = con.execute(f"SELECT Id, Name FROM GameWordCategories{s} ORDER BY Id").fetchall()
+        out[f"categories{s}"] = con.execute(f"SELECT Id, Name, IsFree FROM GameWordCategories{s} ORDER BY Id").fetchall()
         out[f"words{s}"] = con.execute(f"""SELECT Id, Word, Description, IsPlayed, IsAnswered, IsPro, CategoryId,
             Complexity, EasierClue, Translation, AddedInVersion, IsDaily, IsRetired FROM GameWords{s} ORDER BY Id""").fetchall()
     out["user_version"] = con.execute("PRAGMA user_version").fetchone()[0]

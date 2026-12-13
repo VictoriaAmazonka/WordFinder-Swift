@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import WordFinder
 
@@ -79,6 +80,71 @@ struct WordFitterTests {
         #expect(fitter.flush().allSatisfy { Language.ukrainian.alphabet.contains($0.character) })
         #expect(Language.ukrainian.alphabet.contains("Ґ"))
         #expect(!Language.ukrainian.alphabet.contains("Ѓ"))
+    }
+
+    // MARK: - Grid sizes (Phase 5)
+
+    /// Every grid size × category × difficulty of the bundled words, in both languages, gives a
+    /// solvable board: 1,000 seeded boards per combination, cycling through that combination's words
+    /// (the ones the game deals for it: live, fitting the board; a combination with no such word
+    /// falls back like `WordFilter.fallbacks`).
+    @Test(arguments: GridSize.allCases)
+    func everySizeCategoryAndDifficultyGivesASolvableBoard(grid: GridSize) throws {
+        let bundled = try #require(Bundle.main.url(forResource: "Words", withExtension: "db"))
+        let db = try SQLiteDatabase(path: bundled.path, readOnly: true)
+        var combinations = 0
+        for language in Language.allCases {
+            let table = "GameWords\(language.tableSuffix)"
+            let categories = try db.query("SELECT Id FROM GameWordCategories\(language.tableSuffix) ORDER BY Id") { $0.int(0) }
+            #expect(categories.count == 33)
+            for category in categories {
+                for complexity in Complexity.allCases {
+                    let filter = WordFilter(includePro: true, categoryId: category, complexity: complexity,
+                                            maxLength: grid.maxWordLength)
+                    var words: [String] = []
+                    for level in filter.fallbacks where words.isEmpty {
+                        var sql = "SELECT Word FROM \(table) WHERE IsRetired = 0 AND length(Word) <= ?"
+                        var values: [SQLiteDatabase.Value] = [.int(level.maxLength)]
+                        if let id = level.categoryId { sql += " AND CategoryId = ?"; values.append(.int(id)) }
+                        if let c = level.complexity { sql += " AND Complexity = ?"; values.append(.int(c.rawValue)) }
+                        words = try db.query(sql + " ORDER BY Id", values) { $0.string(0) }
+                    }
+                    #expect(!words.isEmpty, "no words for \(language) \(category) \(complexity) \(grid)")
+                    combinations += 1
+                    for run in 0..<1_000 {
+                        let word = words[run % words.count]
+                        let seed = UInt64(combinations * 1_000 + run)
+                        let board = WordFitter.makeBoard(target: word, noise: Array(words.prefix(grid.side)),
+                                                         language: language, gridSize: grid.side,
+                                                         rng: SplitMix64(seed: seed))
+                        guard Self.isSolvable(board, word: word, size: grid.side) else {
+                            Issue.record("unsolvable: \(word) \(grid) seed \(seed)")
+                            return
+                        }
+                    }
+                }
+            }
+        }
+        #expect(combinations == 2 * 33 * 3)
+    }
+
+    /// The target is on the board as a path of neighbouring tiles that spells it in order
+    /// (the engine accepts 8-neighbour steps; the fitter lays out 4-neighbour ones).
+    static func isSolvable(_ board: [PlacedLetter], word: String, size: Int) -> Bool {
+        guard board.count == size * size, board.allSatisfy({ !$0.character.isEmpty }) else { return false }
+        let path = board.indices.filter { board[$0].isMain }.sorted { board[$0].letterIndex < board[$1].letterIndex }
+        guard path.map({ board[$0].character }).joined() == word.uppercased() else { return false }
+        return zip(path, path.dropFirst()).allSatisfy { GameEngine.areAdjacent($0, $1, size: size) }
+    }
+
+    @Test(arguments: GridSize.allCases)
+    func longestWordThatFitsUsesTheWholeBoard(grid: GridSize) {
+        let word = String(String(repeating: "abcdefghij", count: 4).prefix(grid.maxWordLength))
+        for seed in 0..<100 as Range<UInt64> {
+            let board = WordFitter.makeBoard(target: word, noise: ["noise"], language: .english, gridSize: grid.side,
+                                             rng: SplitMix64(seed: seed))
+            #expect(Self.isSolvable(board, word: word, size: grid.side), "seed \(seed)")
+        }
     }
 
     @Test func sameSeedGivesTheSameBoard() {

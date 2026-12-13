@@ -22,12 +22,16 @@ struct BoardSnapshot: Equatable {
     }
 }
 
-/// The 5×5 grid (Game.dc.html: 332 pt, 60 pt tiles, gap 8) with the path line on top and one gesture
-/// for tap and swipe:
+/// The letter grid with the path line on top and one gesture for tap and swipe. 5×5 is the mockup
+/// (Game.dc.html: 332 pt, 60 pt tiles, gap 8); 4×4 uses 72 pt tiles (312 pt) and 6×6 uses 52 pt tiles
+/// with a 6 pt gap (342 pt, the full focused-screen width), so every tile stays above the 44 pt touch target.
+///
 /// - touching an unselected tile selects it at once; lifting on a selected tile without moving removes it;
 /// - moving onto other tiles calls `onEnter` (the engine adds adjacent tiles, or backtracks).
 struct GameBoard: View {
     let board: BoardSnapshot
+    /// Tiles per side (4, 5 or 6).
+    var size: Int = GameEngine.defaultGridSize
     /// False while a solved board is held on screen; a touch then calls `onInactiveTouch`.
     var isInteractive = true
     /// Tiles drop in when the board appears (new word); false when the grid slides in (skip).
@@ -38,8 +42,20 @@ struct GameBoard: View {
     let onEnter: (Int) -> Void
     var onInactiveTouch: () -> Void = {}
 
-    static let size = GameEngine.gridSize
-    static let maxWidth: CGFloat = 332
+    /// Tile side and gap at full size for a board with `size` tiles per side.
+    static func layout(for size: Int) -> (tile: CGFloat, gap: CGFloat) {
+        switch size {
+        case ...4: (72, Ink.Space.tileGap)
+        case 5: (Ink.Size.tile, Ink.Space.tileGap)
+        default: (52, 6)
+        }
+    }
+
+    /// Full width of a board with `size` tiles per side (332 pt for 5×5).
+    static func maxWidth(for size: Int) -> CGFloat {
+        let layout = layout(for: size)
+        return layout.tile * CGFloat(size) + layout.gap * CGFloat(size - 1)
+    }
 
     private struct Drag {
         var start: Int?
@@ -55,9 +71,9 @@ struct GameBoard: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let metrics = Metrics(width: proxy.size.width)
+            let metrics = Metrics(width: proxy.size.width, size: size)
             ZStack(alignment: .topLeading) {
-                ForEach(0..<min(board.letters.count, Self.size * Self.size), id: \.self) { index in
+                ForEach(0..<min(board.letters.count, size * size), id: \.self) { index in
                     tile(index, metrics)
                 }
                 pathLine(metrics)
@@ -67,7 +83,7 @@ struct GameBoard: View {
             .gesture(dragGesture(metrics))
         }
         .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: Self.maxWidth)
+        .frame(maxWidth: Self.maxWidth(for: size))
     }
 
     private func tile(_ index: Int, _ metrics: Metrics) -> some View {
@@ -78,7 +94,7 @@ struct GameBoard: View {
             letter: letter,
             state: state,
             waveDelay: Motion.waveDelay(index: order),
-            dropDelay: dropsIn ? Motion.newWordDelay(index: index, size: Self.size) : nil,
+            dropDelay: dropsIn ? Motion.newWordDelay(index: index, size: size) : nil,
             hintTrigger: hintTrigger,
             wrongTrigger: wrongTrigger)
             .frame(width: metrics.side, height: metrics.side)
@@ -94,23 +110,27 @@ struct GameBoard: View {
     @ViewBuilder
     private func pathLine(_ metrics: Metrics) -> some View {
         let points = board.path.map(metrics.center)
+        let lineStyle = Self.lineStyle(tileSide: metrics.side)
         ZStack {
             PathLine(points: points, drawn: CGFloat(max(points.count - 1, 0)))
-                .stroke(Ink.onEmber.opacity(0.35), style: Self.lineStyle)
+                .stroke(Ink.onEmber.opacity(0.35), style: lineStyle)
                 .wfAnimation(Motion.pathLine, value: points.count, reduced: .none)
             if let finger, let last = points.last, isInteractive, !board.isSolved {
                 Path { path in
                     path.move(to: last)
                     path.addLine(to: finger)
                 }
-                .stroke(Ink.onEmber.opacity(0.35), style: Self.lineStyle)
+                .stroke(Ink.onEmber.opacity(0.35), style: lineStyle)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private static let lineStyle = StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round)
+    /// 10 pt on a 60 pt tile, scaled with the tile.
+    private static func lineStyle(tileSide: CGFloat) -> StrokeStyle {
+        StrokeStyle(lineWidth: 10 * tileSide / Ink.Size.tile, lineCap: .round, lineJoin: .round)
+    }
 
     // MARK: Gesture
 
@@ -159,13 +179,14 @@ struct GameBoard: View {
     /// Tile geometry for a board `width` points wide.
     private struct Metrics {
         let width: CGFloat
-        var gap: CGFloat { Ink.Space.tileGap * width / GameBoard.maxWidth }
-        var side: CGFloat { (width - gap * CGFloat(GameBoard.size - 1)) / CGFloat(GameBoard.size) }
+        let size: Int
+        var gap: CGFloat { GameBoard.layout(for: size).gap * width / GameBoard.maxWidth(for: size) }
+        var side: CGFloat { (width - gap * CGFloat(size - 1)) / CGFloat(size) }
         var pitch: CGFloat { side + gap }
 
         func center(_ index: Int) -> CGPoint {
-            CGPoint(x: CGFloat(index % GameBoard.size) * pitch + side / 2,
-                    y: CGFloat(index / GameBoard.size) * pitch + side / 2)
+            CGPoint(x: CGFloat(index % size) * pitch + side / 2,
+                    y: CGFloat(index / size) * pitch + side / 2)
         }
 
         /// Tile under `point`. `tight` only counts the inner circle of a tile, so a diagonal swipe
@@ -173,8 +194,8 @@ struct GameBoard: View {
         func index(at point: CGPoint, tight: Bool) -> Int? {
             let column = Int(floor((point.x + gap / 2) / pitch))
             let row = Int(floor((point.y + gap / 2) / pitch))
-            guard (0..<GameBoard.size).contains(column), (0..<GameBoard.size).contains(row) else { return nil }
-            let index = row * GameBoard.size + column
+            guard (0..<size).contains(column), (0..<size).contains(row) else { return nil }
+            let index = row * size + column
             if tight {
                 let c = center(index)
                 guard hypot(point.x - c.x, point.y - c.y) <= side * 0.42 else { return nil }

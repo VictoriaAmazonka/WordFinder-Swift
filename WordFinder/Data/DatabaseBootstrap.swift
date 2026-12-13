@@ -34,15 +34,20 @@ enum DatabaseBootstrap {
 
         let imported = LegacyImporter.run(databaseURL: url, defaults: defaults)
 
+        var isFreshCopy = false
         if !fileManager.fileExists(atPath: url.path) {
             try fileManager.copyItem(at: bundledDatabase, to: url)
             defaults.set(syncStamp, forKey: Keys.contentVersion)
+            isFreshCopy = true
         }
 
         let db = try SQLiteDatabase(path: url.path)
+        let versionBefore = db.userVersion
         try Migrations.migrate(db)
+        // A schema step that adds content columns (v4: category `IsFree`) needs the bundled values.
+        let needsContentAfterMigration = !isFreshCopy && versionBefore < Migrations.latestVersion
 
-        if defaults.string(forKey: Keys.contentVersion) != syncStamp || imported {
+        if defaults.string(forKey: Keys.contentVersion) != syncStamp || imported || needsContentAfterMigration {
             try ContentSync.sync(db, bundledDatabasePath: bundledDatabase.path)
             // Words that arrived remotely after this build was made win over the older bundled copy.
             do {
