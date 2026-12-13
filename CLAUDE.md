@@ -30,7 +30,7 @@ More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`)
 | `WordFinder/Core/Grid` | `WordFitter`, `LetterGrid`, seedable RNG (`WordFitter.swift`) |
 | `WordFinder/Core/Game` | `GameEngine`, `HintPolicy`, `GameTimer` |
 | `WordFinder/Core/Models` | `Language`, `Complexity`, `GameWord`, `GameMode`, `GameResult` |
-| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 2), `DatabaseBootstrap`, content sync, legacy import |
+| `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (`PRAGMA user_version`, now 3), `DatabaseBootstrap`, content sync, legacy import |
 | `WordFinder/Store` | `StoreService` (StoreKit 2, `isFounder`, `founderCutoff`), `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | `AppSettings`, `FeedbackService`, `Analytics` (logs only today) |
 | `WordFinder/Features` | SwiftUI screens: `Shell` (custom tab bar, `-wfScreen`), Home, Game, GameOver, Paywall, Me, Daily, Words, HowToPlay |
@@ -38,6 +38,8 @@ More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`)
 | `WordFinder/Services/Firebase` | `FirebaseBootstrap`, `FirebaseAnalyticsService`, `AuthService` (anonymous) |
 | `WordFinder/Resources` | `Words.db`, sounds, assets, `Localizable.xcstrings` (en, uk) |
 | `WordFinderTests` | WordFitter, GameEngine, HintPolicy/Timer, Database, Analytics, PaywallTriggers, FounderStatus, GameOverSummary, AppSettings tests |
+| `Content` | Word content source of truth: `en.csv`, `uk.csv`, `categories.csv` (33 shared categories), `corrections.csv`, `manifest.json`, `ATTRIBUTION.md` |
+| `Tools/wordgen` | `wordgen.py` (Python stdlib, not shipped): `check`, `build`, `verify`, `stats` |
 | `Design/AppIcon` | App icon generator (`swift Design/AppIcon/make_icon.swift`), SVG sources, candidates; chosen icon B (light/dark/tinted) |
 
 ## Rules that must not break
@@ -46,7 +48,13 @@ More DEBUG arguments: `-wfGameState midWord|hint|solved` (with `-wfScreen game`)
   word progress in `Library/Words.db`, and the MAUI `UserDefaults` keys (`IsPro`, `Language`,
   `Theme`, `Vibrate`, `Click`, `IsFirstGame`, `HintsLeftPerDay`, `LastUsedDay`). Never rename these.
 - **Word IDs are stable.** Progress (`IsPlayed`, `IsAnswered`) is keyed by `Id`. Never renumber or reuse an
-  ID; new words get new IDs. Content updates upsert by `Id` and never reset progress.
+  ID; new words get new IDs (1001 and up). Content updates upsert by `Id` and never reset progress.
+- **Words are never deleted or swapped.** To take a word out of play, set `retired` in the CSV (the row
+  stays for progress, `IsRetired = 1`, never dealt or counted). An existing ID may only get a spelling fix of
+  the same word (typo, Russianism), listed in `Content/corrections.csv`; a different word needs a new ID.
+- **`Content/*.csv` is the source of truth for words.** Never edit `Resources/Words.db` by hand: run
+  `python3 Tools/wordgen/wordgen.py build` (then `verify`). Reading the db with `sqlite3` leaves
+  `Words.db-shm`/`-wal` files: use `sqlite3 -readonly` and never commit those files.
 - **SQL uses bound parameters.** Table names come only from `Language.tableSuffix`.
 - **Single payment only.** One Premium purchase unlocks everything, including all future words,
   languages and features. No subscriptions, consumables or paid word packs.
@@ -168,7 +176,20 @@ Conventions from Phase 2:
 - **Done when:** paywall-view → purchase is measurable per source in Analytics, and a 5-minute
   game holds 60 fps with no dropped taps during animations (Instruments, iPhone 12 or older).
 
-### Phase 3: Fill the words database (≈2–3 weeks, content work runs in parallel with Phase 2)
+### Phase 3: Fill the words database (≈2–3 weeks, content work runs in parallel with Phase 2) — done (`81ed7ba`)
+Result: 2,570 EN / 2,556 UK live words, 200 free each, 33 shared categories (70–94 words each),
+≈29/40/31 % easy/medium/hard; schema v3 also adds `IsRetired`. All content written in-house (no external
+word lists). Open: ≈150–200 unreviewed UK clues may echo the word's root (checker can't catch it), and
+a few legacy words to reconsider (кальмар, суховій, фікція, камізелька, тимпан).
+
+Commands:
+```bash
+python3 Tools/wordgen/wordgen.py check    # validate Content/*.csv (exit 1 on errors)
+python3 Tools/wordgen/wordgen.py build    # check, then write Resources/Words.db + Content/manifest.json
+python3 Tools/wordgen/wordgen.py verify   # CI: Words.db and manifest match the CSVs
+python3 Tools/wordgen/wordgen.py stats    # counts per language, category and difficulty
+```
+Original plan:
 Goal: from 683 to **about 2,500 words per language** (EN and UA), at least 50–80 words per
 category, about 30 categories, mix 30 % Easy / 40 % Medium / 30 % Hard, **200 free words** per language.
 - Schema v3 (`Migrations`): add `EasierClue TEXT`, `Translation TEXT` (word in the other language,
@@ -290,4 +311,5 @@ custom word lists, friend duels (seeded grids). Raise the price as content grows
 - Upgrade test: App Store build → play → install new build over it; Premium, scores, progress intact.
 - StoreKit sandbox purchase, restore, refund (revocation) and Ask to Buy.
 - `en` and `uk` strings complete; screenshots updated when UI changed.
+- `python3 Tools/wordgen/wordgen.py verify` passes.
 - Before release: replace the placeholder `PaywallLinks.privacyPolicy` URL in `Features/Paywall/PaywallView.swift`.
