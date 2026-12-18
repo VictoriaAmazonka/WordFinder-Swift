@@ -37,6 +37,7 @@ struct GameView: View {
     @State private var toastTask: Task<Void, Never>?
     @State private var penaltyID = 0
     @State private var isShowingPenalty = false
+    @State private var shownPenalty = 0
     @State private var plusOneID = 0
     @State private var isShowingPlusOne = false
 
@@ -90,7 +91,8 @@ struct GameView: View {
         }
         .onChange(of: engine?.result) { _, result in
             guard let result else { return }
-            app.analytics.track(.gameFinished(mode: result.mode, score: result.score, isRecord: result.isRecord))
+            app.analytics.track(.gameFinished(mode: result.mode, score: result.score, isRecord: result.isRecord,
+                                               hintsUsed: result.hintsUsed))
             app.ads.gameFinished(result.mode)
             if let daily {
                 app.daily.record(result, puzzle: daily, leaderboard: app.leaderboard)
@@ -223,7 +225,7 @@ struct GameView: View {
                             .accessibilityLabel(L10n.dailyClock(DailySummary.clock(engine.dailyClockSeconds)))
                     }
                     if isShowingPenalty {
-                        Chip(L10n.dailyPenalty(engine.hintPenaltySeconds), style: .penalty)
+                        Chip(L10n.dailyPenalty(shownPenalty), style: .penalty)
                             .wfTransition(.asymmetric(
                                 insertion: .move(edge: .bottom).combined(with: .opacity),
                                 removal: .move(edge: .top).combined(with: .opacity)))
@@ -262,7 +264,7 @@ struct GameView: View {
                     .timerPulse(trigger: isWarning ? engine.secondsLeft : -1)
                     .wfAnimation(Motion.fade, value: isWarning)
                     if isShowingPenalty {
-                        Chip(L10n.gamePenalty(engine.hintPenaltySeconds), style: .penalty)
+                        Chip(L10n.gamePenalty(shownPenalty), style: .penalty)
                             .wfTransition(.asymmetric(
                                 insertion: .move(edge: .bottom).combined(with: .opacity),
                                 removal: .move(edge: .top).combined(with: .opacity)))
@@ -408,19 +410,30 @@ struct GameView: View {
     }
 
     private func hintButton(_ engine: GameEngine, systemImage: String?) -> some View {
-        Button {
+        let cost = engine.hintsLeft > 0 ? engine.nextHintPenalty : nil
+        return Button {
             hint(engine)
         } label: {
             HStack(spacing: 8) {
-                Text(L10n.gameHint)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                VStack(spacing: 0) {
+                    Text(L10n.gameHint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    // What the next hint costs, before the tap (nothing in Freeplay and Review).
+                    if let cost {
+                        Text(engine.daily == nil ? L10n.gamePenalty(cost) : L10n.dailyPenalty(cost))
+                            .textStyle(.captionStrong)
+                            .lineLimit(1)
+                            .contentTransition(.numericText(value: Double(cost)))
+                    }
+                }
                 Chip("\(engine.hintsLeft)", style: .count)
                     .contentTransition(.numericText(value: Double(engine.hintsLeft)))
             }
         }
         .buttonStyle(HintButtonStyle(systemImage: systemImage))
-        .accessibilityValue(L10n.gameHintsLeft(engine.hintsLeft))
+        .accessibilityValue([L10n.gameHintsLeft(engine.hintsLeft), cost.map(L10n.gameHintCost)]
+            .compactMap { $0 }.joined(separator: ". "))
     }
 
     /// "LINGUIST · +1 word, no hints ★★★" (mockup) in place of the controls. Tap to dismiss.
@@ -555,8 +568,8 @@ struct GameView: View {
             showToast(.answer(outcome.word.uppercased()))
         case .hintShown(let tile):
             showHint(tile)
-        case .penalty:
-            showPenalty()
+        case .penalty(let seconds):
+            showPenalty(seconds)
         case .timeUp(let best):
             engine.timer.pause(.dialog) // the "+30 s" clock stays still under the offer and the video
             extraTimeOffer = ExtraTimeOffer(score: engine.score, best: best)
@@ -616,7 +629,8 @@ struct GameView: View {
         }
     }
 
-    private func showPenalty() {
+    private func showPenalty(_ seconds: Int) {
+        shownPenalty = seconds
         penaltyID += 1
         let id = penaltyID
         withWFAnimation(Motion.penaltyChip, reduceMotion: reduceMotion) { isShowingPenalty = true }

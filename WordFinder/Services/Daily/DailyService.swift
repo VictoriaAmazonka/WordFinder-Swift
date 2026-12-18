@@ -218,7 +218,7 @@ final class DailyService {
         save()
         if daily.isOnTime {
             pendingCelebration = daily.number
-            leaderboard?.submitDaily(daily)
+            leaderboard?.submitDaily(daily, playedSeconds: result.playedSeconds)
         }
         analytics?.track(.dailyFinished(number: daily.number, solved: daily.solved, seconds: daily.seconds,
                                         isOnTime: daily.isOnTime))

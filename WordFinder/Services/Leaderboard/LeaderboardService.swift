@@ -98,7 +98,8 @@ final class LeaderboardService {
             return nil
         }
         let submission = ScoreSubmission(mode: mode, language: language, score: result.score,
-                                         timeMs: max(result.elapsedSeconds, 1) * 1000)
+                                         timeMs: max(result.elapsedSeconds, 1) * 1000,
+                                         playedMs: max(result.playedSeconds ?? result.elapsedSeconds, 1) * 1000)
         latest = LatestSubmission(result: result, state: .sending)
         return Task {
             do {
@@ -117,16 +118,17 @@ final class LeaderboardService {
 
     /// After an on-time daily with at least one word: sends it to `daily-{n}-{lang}` (the language of its words)
     /// in the background.
-    /// Archive plays, 0 words, Firebase off or offline: nothing is sent (never queued).
+    /// `playedSeconds`: the round without hint penalties. Archive plays, 0 words, Firebase off or offline: nothing is sent (never queued).
     @discardableResult
-    func submitDaily(_ result: DailyResult) -> Task<Void, Never>? {
+    func submitDaily(_ result: DailyResult, playedSeconds: Int? = nil) -> Task<Void, Never>? {
         guard let source, result.isOnTime, result.solved > 0 else { return nil }
         guard isOnline() else {
             log.info("Offline: daily result not submitted")
             return nil
         }
         let submission = DailySubmission(number: result.number, language: Language(rawValue: result.language) ?? .english,
-                                         solved: result.solved, timeMs: max(result.seconds, 1) * 1000)
+                                         solved: result.solved, timeMs: max(result.seconds, 1) * 1000,
+                                         playedMs: max(playedSeconds ?? result.seconds, 1) * 1000)
         daily[result.number] = .sending
         return Task {
             do {

@@ -136,6 +136,9 @@ struct GameResult: Hashable, Sendable {
     var elapsedSeconds: Int = 0
     /// Seconds added by "+30 s" rewarded videos (Phase 8). Such games are not sent to the global rating.
     var extraSeconds: Int = 0
+    /// Seconds that really passed while playing (no pauses, no hint penalties). The rating's rate limit uses it:
+    /// penalties make `elapsedSeconds` longer than the real game.
+    var playedSeconds: Int? = nil
 
     var bestScore: Int { max(previousBest ?? 0, score) }
     /// Review games (Phase 9) are practice: never a record.

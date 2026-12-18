@@ -169,9 +169,9 @@ struct DailyTests {
         engine.start(mode: .daily(number: 3))
         #expect(engine.gridSize == 5)
         engine.hint()
-        #expect(events.contains(.penalty(seconds: 5)))
+        #expect(events.contains(.penalty(seconds: 3)))
         timer.tick(); timer.tick()
-        #expect(engine.dailyClockSeconds == 7)
+        #expect(engine.dailyClockSeconds == 5)
         engine.selectPath(engine.answerPath) // word 1, with a hint
         engine.skipWord()                     // word 2, missed
         engine.selectPath(engine.answerPath) // word 3
@@ -179,7 +179,8 @@ struct DailyTests {
         engine.endGame()                      // leaves with words 4 and 5 untouched
         let result = try #require(engine.result)
         #expect(result.score == 2)
-        #expect(result.elapsedSeconds == 7)
+        #expect(result.elapsedSeconds == 5)
+        #expect(result.playedSeconds == 2)
         #expect(result.previousBest == nil)
         #expect(data.scores.isEmpty)
         #expect(data.played.isEmpty)
@@ -381,8 +382,9 @@ struct DailyTests {
         let leaderboard = LeaderboardService(source: source, defaults: defaults, analytics: analytics, isOnline: { true })
         let onTime = DailyResult(number: 13, language: .ukrainian, marks: [.solved, .hinted, .solved, .solved, .missed],
                                  seconds: 102, finishedAt: .now, isOnTime: true)
-        await leaderboard.submitDaily(onTime)?.value
-        #expect(source.dailySubmissions == [DailySubmission(number: 13, language: .ukrainian, solved: 4, timeMs: 102_000)])
+        await leaderboard.submitDaily(onTime, playedSeconds: 94)?.value
+        #expect(source.dailySubmissions == [DailySubmission(number: 13, language: .ukrainian, solved: 4, timeMs: 102_000,
+                                                             playedMs: 94_000)])
         #expect(source.dailySubmissions.first?.payload["mode"] as? String == "daily")
         #expect(leaderboard.daily[13] == .ranked(LeaderboardStanding(score: 4, rank: 3, total: 25, timeMs: 102_000)))
         let archive = DailyResult(number: 12, language: .english, marks: [.solved], seconds: 60, finishedAt: .now, isOnTime: false)

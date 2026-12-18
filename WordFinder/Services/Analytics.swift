@@ -6,7 +6,7 @@ enum AnalyticsEvent: Equatable {
     case appLaunched(isPro: Bool)
     case legacyDataImported
     case gameStarted(mode: GameMode)
-    case gameFinished(mode: GameMode, score: Int, isRecord: Bool)
+    case gameFinished(mode: GameMode, score: Int, isRecord: Bool, hintsUsed: Int)
     /// Sent with `gameStarted`: the Categories & difficulty choice the game uses (Phase 5).
     case gameSetup(GameSetup)
     /// A free player tapped a Premium option on Categories & difficulty (the paywall opens next).
@@ -106,8 +106,8 @@ enum AnalyticsEvent: Equatable {
         switch self {
         case .appLaunched(let isPro): ["is_pro": "\(isPro)"]
         case .gameStarted(let mode): ["mode": "\(mode.storedDuration)"]
-        case .gameFinished(let mode, let score, let isRecord):
-            ["mode": "\(mode.storedDuration)", "score": "\(score)", "is_record": "\(isRecord)"]
+        case .gameFinished(let mode, let score, let isRecord, let hintsUsed):
+            ["mode": "\(mode.storedDuration)", "score": "\(score)", "is_record": "\(isRecord)", "hints_used": "\(hintsUsed)"]
         case .hintsExhausted(let isPro): ["is_pro": "\(isPro)"]
         case .gameSetup(let setup):
             ["category": setup.analyticsCategory, "difficulty": setup.difficulty.analyticsValue,
@@ -144,8 +144,9 @@ enum AnalyticsEvent: Equatable {
         switch self {
         case .appLaunched(let isPro), .hintsExhausted(let isPro): ["is_pro": .bool(isPro)]
         case .gameStarted(let mode): ["mode": .int(mode.storedDuration)]
-        case .gameFinished(let mode, let score, let isRecord):
-            ["mode": .int(mode.storedDuration), "score": .int(score), "is_record": .bool(isRecord)]
+        case .gameFinished(let mode, let score, let isRecord, let hintsUsed):
+            ["mode": .int(mode.storedDuration), "score": .int(score), "is_record": .bool(isRecord),
+             "hints_used": .int(hintsUsed)]
         case .gameSetup(let setup):
             ["category": Int(setup.analyticsCategory).map { .int($0) } ?? .string(setup.analyticsCategory),
              "difficulty": .string(setup.difficulty.analyticsValue), "grid": .int(setup.grid.side)]

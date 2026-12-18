@@ -16,6 +16,14 @@ final class HintPolicy {
     static let freeDailyLimit = 5
     static let freePerWord = 2
     static let proPerWord = 5
+    /// Seconds the 1st, 2nd and every later hint on one word costs in timed games and the Daily Challenge
+    /// (same for free and Premium). The first hint is cheap; leaning on hints in rated games is not.
+    static let penaltySteps = [3, 5, 8]
+
+    /// The cost of the next hint on a word that already used `used` hints.
+    static func penaltySeconds(afterHints used: Int) -> Int {
+        penaltySteps[min(max(0, used), penaltySteps.count - 1)]
+    }
 
     /// Result of asking for a hint.
     enum Use: Equatable {

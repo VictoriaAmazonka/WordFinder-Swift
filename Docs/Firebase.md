@@ -246,7 +246,7 @@ Functions (`functions/`, TypeScript, Node 22, region `europe-west1`, firebase-fu
 - `submitScore` (callable, auth + App Check enforced): checks the payload, that the result is possible
   (≤ mode seconds / 6 words, time within the mode, ≥ 6 s per word), a jump over the player's own best
   (> 2× + 8 words), the rate limit (games can't overlap: the next result needs 90 % of its played time since the
-  last; ≤ 30 an hour); keeps only the best per board (higher score, then shorter time); copies the filtered
+  last, where played time is `playedMs`: the clock without hint penalties; ≤ 30 an hour); keeps only the best per board (higher score, then shorter time); copies the filtered
   nickname; returns rank and size for the all-time and the week board. Anti-cheat only looks at the player's own entries.
 - `deletePlayerData` (callable, auth + App Check): deletes `players/{uid}`, `playerMeta/{uid}` and every entry
   (App Store guideline 5.1.1(v)). The app calls it from Me → Rating → Delete my rating data.
@@ -333,7 +333,7 @@ days by the player's **local** date, the server and the tools by **UTC**.
   4–8 letters; `wordgen check` enforces the rule and a pool of at least 300 per language). The words stay in normal play.
   The pick for day `n` is deterministic (SplitMix64 shuffle of the pool, 5 consecutive ids per day, grid seed from `n`),
   so `wordgen daily` and the app's offline fallback agree as long as they have the same content.
-- **Results**: `submitScore` with `{mode: "daily", number, lang, score: 1–5, timeMs}` goes to `daily-{n}-{lang}`. One
+- **Results**: `submitScore` with `{mode: "daily", number, lang, score: 1–5, timeMs, playedMs}` goes to `daily-{n}-{lang}`. One
   result per player per board: the first accepted result stays, a later submit (retry, a replay) gets the stored
   standing back with `improved: false`. Checks: `lang` is `en` or `uk`; if `daily/{n}` is published it must have words
   for `lang` (else `wrong-language`; an unpublished day is accepted, the app then plays the bundled pick); `n` within

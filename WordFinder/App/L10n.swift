@@ -38,7 +38,10 @@ enum L10n {
     static var play: String { s("Play") }
     static var howToPlay: String { s("HowToPlay") }
     static var howToPlay1: String { s("HowToPlay1") }
-    static var howToPlay2: String { s("HowToPlay2") }
+    static var howToPlay2: String {
+        let cost = HintPolicy.penaltySteps
+        return f("HowToPlay2", HintPolicy.freePerWord, HintPolicy.freeDailyLimit, cost[0], cost[1], cost[2])
+    }
     static var howToPlay3: String { s("HowToPlay3") }
     static var skipTheWord: String { s("SkipTheWord") }
     static var getAHint: String { s("GetAHint") }

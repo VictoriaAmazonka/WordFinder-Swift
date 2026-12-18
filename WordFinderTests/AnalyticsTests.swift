@@ -11,8 +11,8 @@ final class SpyAnalytics: AnalyticsService {
 @MainActor
 struct AnalyticsTests {
     @Test func gameFinishedSendsNumbersAndBoolsAsInts() {
-        let event = AnalyticsEvent.gameFinished(mode: .timed(minutes: 5), score: 12, isRecord: true)
-        #expect(event.firebaseParameters == ["mode": .int(5), "score": .int(12), "is_record": .int(1)])
+        let event = AnalyticsEvent.gameFinished(mode: .timed(minutes: 5), score: 12, isRecord: true, hintsUsed: 4)
+        #expect(event.firebaseParameters == ["mode": .int(5), "score": .int(12), "is_record": .int(1), "hints_used": .int(4)])
         #expect(event.firebaseParameters["score"]?.firebaseValue as? NSNumber == 12)
     }
 
@@ -63,7 +63,7 @@ struct AnalyticsTests {
     @Test func parameterNamesMatchTheLogParameters() {
         let events: [AnalyticsEvent] = [
             .appLaunched(isPro: true), .gameStarted(mode: .timed(minutes: 2)),
-            .gameFinished(mode: .freeplay, score: 3, isRecord: false), .hintsExhausted(isPro: false),
+            .gameFinished(mode: .freeplay, score: 3, isRecord: false, hintsUsed: 0), .hintsExhausted(isPro: false),
             .paywallShown(source: .settings), .purchaseStarted(source: .gameOver), .purchaseFailed(reason: "x"),
         ]
         for event in events {
@@ -74,7 +74,7 @@ struct AnalyticsTests {
     @Test func namesFollowFirebaseRules() {
         let events: [AnalyticsEvent] = [
             .appLaunched(isPro: true), .legacyDataImported, .gameStarted(mode: .freeplay),
-            .gameFinished(mode: .freeplay, score: 0, isRecord: false), .hintsExhausted(isPro: true),
+            .gameFinished(mode: .freeplay, score: 0, isRecord: false, hintsUsed: 0), .hintsExhausted(isPro: true),
             .freeWordsExhausted, .paywallShown(source: .settings), .purchaseStarted(source: .settings),
             .purchaseSucceeded, .purchasePending, .purchaseCancelled, .purchaseFailed(reason: ""),
             .restoreStarted, .restoreSucceeded, .restoreFoundNothing, .entitlementRevoked,

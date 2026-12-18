@@ -6,7 +6,10 @@ export interface Submission {
   mode: Mode;
   lang: Lang;
   score: number;
+  /** The game's clock, hint penalties included (ranks ties). */
   timeMs: number;
+  /** Time really played, without hint penalties (rate limit only). Missing from older apps. */
+  playedMs?: number;
 }
 
 /** What the server keeps per player (`playerMeta/{uid}`, server-only) for the rate limit. */
@@ -36,6 +39,16 @@ export type Rejection =
   | { code: "failed-precondition"; reason: string }
   | { code: "resource-exhausted"; reason: string };
 
+/**
+ * The optional `playedMs`, kept between the fastest possible time for `score` words and `timeMs`, so it can't be
+ * used to submit faster than a shorter `timeMs` would allow. `{}` when missing, `null` when malformed.
+ */
+function parsePlayed(value: unknown, score: number, timeMs: number, msPerWord: number): { playedMs?: number } | null {
+  if (value === undefined) return {};
+  if (!Number.isInteger(value) || (value as number) < 0) return null;
+  return { playedMs: Math.min(timeMs, Math.max(value as number, score * msPerWord)) };
+}
+
 export function parseSubmission(data: unknown): Submission | Rejection {
   if (typeof data !== "object" || data === null) return { code: "invalid-argument", reason: "payload" };
   const { mode, lang, score, timeMs } = data as Record<string, unknown>;
@@ -43,7 +56,9 @@ export function parseSubmission(data: unknown): Submission | Rejection {
   if (!isLang(lang)) return { code: "invalid-argument", reason: "lang" };
   if (!Number.isInteger(score) || (score as number) < 0) return { code: "invalid-argument", reason: "score" };
   if (!Number.isInteger(timeMs) || (timeMs as number) < 0) return { code: "invalid-argument", reason: "timeMs" };
-  return { mode, lang, score: score as number, timeMs: timeMs as number };
+  const played = parsePlayed((data as Record<string, unknown>).playedMs, score as number, timeMs as number, LIMITS.secondsPerWord * 1000);
+  if (!played) return { code: "invalid-argument", reason: "playedMs" };
+  return { mode, lang, score: score as number, timeMs: timeMs as number, ...played };
 }
 
 /** Most words a game of `mode` can hold; `null` for modes that are not live yet. */
@@ -74,9 +89,9 @@ export function checkJump(score: number, previousBest: number | undefined): Reje
 
 /**
  * Rate limit: games can't overlap, so a game can't end sooner after the previous submission than
- * (most of) its own played time; plus an hourly cap. Returns the rejection or the next state to store.
+ * (most of) its own played time (hint penalties don't count: they add clock time, not real time); plus an hourly cap. Returns the rejection or the next state to store.
  */
-export function checkRate(s: { timeMs: number }, state: RateState, now: number): { rejection: Rejection | null; next: RateState } {
+export function checkRate(s: { timeMs: number; playedMs?: number }, state: RateState, now: number): { rejection: Rejection | null; next: RateState } {
   const inWindow = state.windowStart !== undefined && now - state.windowStart < 3_600_000;
   const windowStart = inWindow ? state.windowStart! : now;
   const windowCount = (inWindow ? state.windowCount ?? 0 : 0) + 1;
@@ -84,7 +99,7 @@ export function checkRate(s: { timeMs: number }, state: RateState, now: number):
   if (windowCount > LIMITS.perHour) {
     return { rejection: { code: "resource-exhausted", reason: "hourly-limit" }, next };
   }
-  if (state.lastSubmitAt !== undefined && now - state.lastSubmitAt < s.timeMs * LIMITS.minGapShare) {
+  if (state.lastSubmitAt !== undefined && now - state.lastSubmitAt < (s.playedMs ?? s.timeMs) * LIMITS.minGapShare) {
     return { rejection: { code: "resource-exhausted", reason: "too-soon" }, next };
   }
   return { rejection: null, next };
@@ -104,7 +119,7 @@ export function isBetter(candidate: StoredEntry, existing: StoredEntry | undefin
 
 // ---------------------------------------------------------------- Daily Challenge (Phase 7)
 
-/** `{ mode: "daily", number, lang, score, timeMs }`: one result for day `number` in word language `lang`
+/** `{ mode: "daily", number, lang, score, timeMs, playedMs? }`: one result for day `number` in word language `lang`
  *  (5 words; board daily-{n}-{lang}). */
 export interface DailySubmission {
   mode: "daily";
@@ -112,6 +127,8 @@ export interface DailySubmission {
   lang: Lang;
   score: number;
   timeMs: number;
+  /** As in `Submission`. */
+  playedMs?: number;
 }
 
 export const DAILY_LIMITS = {
@@ -137,7 +154,9 @@ export function parseDailySubmission(data: unknown): DailySubmission | Rejection
   if (!isLang(lang)) return { code: "invalid-argument", reason: "lang" };
   if (!Number.isInteger(score) || (score as number) < 0) return { code: "invalid-argument", reason: "score" };
   if (!Number.isInteger(timeMs) || (timeMs as number) < 0) return { code: "invalid-argument", reason: "timeMs" };
-  return { mode: "daily", number: number as number, lang, score: score as number, timeMs: timeMs as number };
+  const played = parsePlayed((data as Record<string, unknown>).playedMs, score as number, timeMs as number, DAILY_LIMITS.msPerWord);
+  if (!played) return { code: "invalid-argument", reason: "playedMs" };
+  return { mode: "daily", number: number as number, lang, score: score as number, timeMs: timeMs as number, ...played };
 }
 
 /** Is the daily result possible at `now` (day window, 1–5 words, 3 s per word, at most an hour)? */

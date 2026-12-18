@@ -43,8 +43,9 @@ extension L10n {
     static var dailyHomeResult: String { daily("Daily.Home.Result", "Result") }
     static func dailyStreakChip(_ days: Int) -> String { daily("Daily.Home.StreakLabel", "Streak: %d", days) }
 
-    static func dailyTodayText(penalty: Int) -> String {
-        daily("Daily.TodayText", "5 words, the same for everyone. The clock counts up; a hint adds %d s.", penalty)
+    static func dailyTodayText(penalty: ClosedRange<Int>) -> String {
+        daily("Daily.TodayText", "5 words, the same for everyone. The clock counts up; a hint adds %1$d–%2$d s.",
+              penalty.lowerBound, penalty.upperBound)
     }
     static var dailyLoading: String { daily("Daily.Loading", "Loading today's puzzle…") }
     static var dailyUnavailable: String { daily("Daily.Unavailable", "Today's puzzle couldn't be loaded.") }

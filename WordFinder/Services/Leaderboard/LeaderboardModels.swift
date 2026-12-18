@@ -102,10 +102,13 @@ nonisolated struct ScoreSubmission: Hashable, Sendable {
     let mode: LeaderboardMode
     let language: Language
     let score: Int
+    /// The game's clock, hint penalties included (the board's time).
     let timeMs: Int
+    /// Time really played, without hint penalties (the server's rate limit).
+    let playedMs: Int
 
     var payload: [String: Any] {
-        ["mode": mode.rawValue, "lang": language.boardCode, "score": score, "timeMs": timeMs]
+        ["mode": mode.rawValue, "lang": language.boardCode, "score": score, "timeMs": timeMs, "playedMs": playedMs]
     }
 }
 
@@ -115,12 +118,16 @@ nonisolated struct DailySubmission: Hashable, Sendable {
     let language: Language
     /// Words solved, 1–5.
     let solved: Int
+    /// The daily clock, hint penalties included (the board's time).
     let timeMs: Int
+    /// Time really played, without hint penalties (the server's rate limit).
+    let playedMs: Int
 
     var boardId: String { LeaderboardBoard.dailyId(number, language: language) }
 
     var payload: [String: Any] {
-        ["mode": "daily", "number": number, "lang": language.boardCode, "score": solved, "timeMs": timeMs]
+        ["mode": "daily", "number": number, "lang": language.boardCode, "score": solved, "timeMs": timeMs,
+         "playedMs": playedMs]
     }
 }
 

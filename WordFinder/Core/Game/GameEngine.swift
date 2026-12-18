@@ -49,7 +49,7 @@ enum GameEvent: Equatable {
     case wordSkipped(WordOutcome)
     /// A hint revealed `tile`: it is already selected, the view shows it as a hint first.
     case hintShown(tile: Int)
-    /// Timed modes: a hint cost `seconds`.
+    /// Timed modes and Daily: a hint cost `seconds` (`HintPolicy.penaltySteps`).
     case penalty(seconds: Int)
     /// No hint was given. `daily`: the free daily allowance is used up (show the Out-of-hints sheet);
     /// otherwise only this word's allowance is.
@@ -82,7 +82,6 @@ final class GameEngine {
     /// Quick play deals a missed word (from an earlier game) every this many words, so missed words come back
     /// sooner than the rest (Phase 9). Review games deal only missed words.
     static let reviewEvery = 5
-    let hintPenaltySeconds = 5
 
     /// Category, difficulty and board size of this game (Phase 5).
     let setup: GameSetup
@@ -164,6 +163,11 @@ final class GameEngine {
     /// Hints left for the current word.
     var hintsLeft: Int { hints.hintsLeft }
     var secondsLeft: Int { timer.secondsLeft }
+    /// Seconds the next hint on this word costs; `nil` when hints are free (Freeplay, Review).
+    var nextHintPenalty: Int? {
+        guard daily != nil || mode.isTimed else { return nil }
+        return HintPolicy.penaltySeconds(afterHints: hintsUsedThisWord)
+    }
     /// Daily: the clock shown in the header (seconds played plus hint penalties).
     var dailyClockSeconds: Int { timer.elapsedSeconds + penaltySeconds }
     /// Daily: index of the word on screen (0–4), or 5 once the round is over.
@@ -270,7 +274,8 @@ final class GameEngine {
             data.addScore(score, duration: mode.storedDuration)
         }
         result = GameResult(score: score, mode: mode, previousBest: previousBest,
-                            words: roundWords, elapsedSeconds: elapsed, extraSeconds: extraSeconds)
+                            words: roundWords, elapsedSeconds: elapsed, extraSeconds: extraSeconds,
+                            playedSeconds: timer.elapsedSeconds)
     }
 
     /// The timed clock reached 0: offer "+30 s" once per game when `offersExtraTime` agrees, else end.
@@ -357,17 +362,19 @@ final class GameEngine {
         case .granted:
             break
         }
+        let penalty = nextHintPenalty
         hintsUsedThisWord += 1
         truncatePath(to: keep)
         guard append(next) else { return }
         onEvent?(.hintShown(tile: next))
         // Before the answer check: solving the last daily word ends the round and reads the clock.
-        if daily != nil {
-            penaltySeconds += hintPenaltySeconds
-            onEvent?(.penalty(seconds: hintPenaltySeconds))
-        } else if !mode.isFreeplay {
-            timer.addPenalty(seconds: hintPenaltySeconds)
-            onEvent?(.penalty(seconds: hintPenaltySeconds))
+        if let penalty {
+            if daily != nil {
+                penaltySeconds += penalty
+            } else {
+                timer.addPenalty(seconds: penalty)
+            }
+            onEvent?(.penalty(seconds: penalty))
         }
         checkAnswer()
     }

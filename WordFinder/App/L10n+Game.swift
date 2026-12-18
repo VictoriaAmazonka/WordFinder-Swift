@@ -18,6 +18,7 @@ extension L10n {
     static func gamePenalty(_ seconds: Int) -> String { game("Game.Penalty", "−%d s", seconds) }
     static var gameHint: String { game("Game.Hint", "Hint") }
     static func gameHintsLeft(_ count: Int) -> String { game("Game.HintsLeft", "Hints left for this word: %d", count) }
+    static func gameHintCost(_ seconds: Int) -> String { game("Game.HintCost", "Costs %d s", seconds) }
     static var gameSkip: String { game("Game.Skip", "Skip") }
     static var gameHelperSwipe: String { game("Game.HelperSwipe", "Tap or swipe along the letters") }
     static func gameLetterHint(_ letter: String) -> String { game("Game.LetterHint", "Letter %@, revealed by hint", letter) }

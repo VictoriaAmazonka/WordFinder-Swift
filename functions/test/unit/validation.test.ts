@@ -109,3 +109,25 @@ test("daily results share the rate limit with timed games", () => {
   assert.equal(checkRate(daily({ timeMs: 140_000 }), first.next, 100_000).rejection?.reason, "too-soon");
   assert.equal(checkRate(daily({ timeMs: 100_000 }), first.next, 100_000).rejection, null);
 });
+
+test("hint penalties don't count for the rate limit", () => {
+  const state = { lastSubmitAt: 0, windowStart: 0, windowCount: 1 };
+  // A 2-minute clock with 40 s of hint penalties takes 80 s to play.
+  const hinted = parseSubmission(game({ mode: "timed2", score: 5, timeMs: 120_000, playedMs: 80_000 })) as Submission;
+  assert.equal(checkRate(hinted, state, 80_000).rejection, null);
+  assert.equal(checkRate(hinted, state, 60_000).rejection?.reason, "too-soon");
+  const hintedDaily = parseDailySubmission(daily({ timeMs: 115_000, playedMs: 90_000 })) as DailySubmission;
+  assert.equal(checkRate(hintedDaily, state, 90_000).rejection, null);
+  assert.equal(hintedDaily.timeMs, 115_000, "the board still ranks by the clock with penalties");
+});
+
+test("playedMs is optional and can't go below the fastest possible time or above the clock", () => {
+  assert.equal((parseSubmission(game()) as Submission).playedMs, undefined, "older apps");
+  assert.equal((parseSubmission(game({ score: 12, playedMs: 0 })) as Submission).playedMs, 72_000);
+  assert.equal((parseSubmission(game({ playedMs: 999_000 })) as Submission).playedMs, 300_000);
+  assert.equal((parseDailySubmission(daily({ playedMs: 0 })) as DailySubmission).playedMs, 15_000);
+  for (const playedMs of [-1, 1.5, "80000", null]) {
+    assert.ok("code" in (parseSubmission({ ...game(), playedMs }) as object), String(playedMs));
+    assert.ok("code" in (parseDailySubmission({ ...daily(), playedMs }) as object), String(playedMs));
+  }
+});

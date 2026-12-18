@@ -1822,13 +1822,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "5 words, the same for everyone. The clock counts up; a hint adds %d s."
+            "value" : "5 words, the same for everyone. The clock counts up; a hint adds %1$d–%2$d s."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "5 слів, однакові для всіх. Час іде вперед, підказка додає %d с."
+            "value" : "5 слів, однакові для всіх. Час іде вперед, підказка додає %1$d–%2$d с."
           }
         }
       }
@@ -2169,6 +2169,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Підказка"
+          }
+        }
+      }
+    },
+    "Game.HintCost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Costs %d s"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Коштує %d с"
           }
         }
       }
@@ -3250,13 +3267,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you're stuck, tap the Hint button. You can use up to 3 hints per word and 20 hints per day in the free version."
+            "value" : "If you're stuck, tap the Hint button. You can use up to %1$lld hints per word and %2$lld hints per day in the free version. In timed games and the Daily Challenge a hint costs time: %3$lld s, then %4$lld s, then %5$lld s for each next one on the same word."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Якщо ви застрягли, натисніть кнопку \"Підказка\". Ви можете використовувати до 3 підказок на слово і 20 підказок на день у безкоштовній версії."
+            "value" : "Якщо ви застрягли, натисніть кнопку \"Підказка\". Ви можете використовувати до %1$lld підказок на слово і %2$lld підказок на день у безкоштовній версії. В іграх на час і в щоденному виклику підказка коштує часу: %3$lld с, потім %4$lld с, далі по %5$lld с за кожну наступну на те саме слово."
           }
         }
       }

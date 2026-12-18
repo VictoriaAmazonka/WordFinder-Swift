@@ -134,10 +134,13 @@ struct LeaderboardTests {
 
     @Test func timedGameIsSubmittedWithItsPlayedTime() async {
         let service = service()
-        let game = Self.result(.timed(minutes: 5), score: 12, elapsed: 290)
+        var game = Self.result(.timed(minutes: 5), score: 12, elapsed: 290)
+        game.playedSeconds = 271 // 19 s of hint penalties
         await service.submitIfEligible(game, language: .ukrainian)?.value
-        #expect(source.submissions == [ScoreSubmission(mode: .timed5, language: .ukrainian, score: 12, timeMs: 290_000)])
+        #expect(source.submissions == [ScoreSubmission(mode: .timed5, language: .ukrainian, score: 12, timeMs: 290_000,
+                                                        playedMs: 271_000)])
         #expect(source.submissions.first?.payload["lang"] as? String == "uk")
+        #expect(source.submissions.first?.payload["playedMs"] as? Int == 271_000)
         #expect(service.latest?.weekStanding?.standing == LeaderboardStanding(score: 12, rank: 2, total: 41))
         #expect(service.revision == 1)
         #expect(analytics.events == [.scoreSubmitted(mode: .timed5, accepted: true)])

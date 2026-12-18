@@ -212,7 +212,7 @@ struct GameEngineTests {
         engine.hint()
         #expect(engine.score == 1)
         #expect(outcomes.last?.stars == 2)
-        #expect(events.contains(.penalty(seconds: 5)))
+        #expect(events.contains(.penalty(seconds: 3)))
         #expect(engine.guessWord.word == "beat" && engine.slots.isEmpty)
         engine.timer.stop()
     }
@@ -223,9 +223,9 @@ struct GameEngineTests {
         engine.tapTile(at: wrong)
         engine.hint()
         #expect(engine.selectedPath == [answerTiles()[0]])
-        #expect(events.contains(.penalty(seconds: 5)))
+        #expect(events.contains(.penalty(seconds: 3)))
         engine.timer.tick()
-        #expect(engine.secondsLeft == 120 - 6)
+        #expect(engine.secondsLeft == 120 - 4)
         engine.timer.stop()
     }
 
@@ -277,10 +277,27 @@ struct GameEngineTests {
         #expect(engine.slots.isEmpty)
     }
 
+    @Test func eachHintOnAWordCostsMoreAndTheNextWordStartsCheapAgain() {
+        #expect((0..<5).map(HintPolicy.penaltySeconds(afterHints:)) == [3, 5, 8, 8, 8])
+        engine.start(mode: .timed(minutes: 2))
+        #expect(engine.nextHintPenalty == 3)
+        engine.hint()
+        #expect(engine.nextHintPenalty == 5)
+        engine.hint()
+        #expect(events.filter { if case .penalty = $0 { true } else { false } } == [.penalty(seconds: 3), .penalty(seconds: 5)])
+        engine.timer.tick()
+        #expect(engine.secondsLeft == 120 - 1 - 8)
+        engine.skipWord()
+        #expect(engine.nextHintPenalty == 3)
+        engine.timer.stop()
+    }
+
     @Test func freeplayHintsHaveNoPenalty() {
         engine.start(mode: .freeplay)
         engine.hint()
-        #expect(!events.contains(.penalty(seconds: 5)))
+        #expect(engine.nextHintPenalty == nil)
+        engine.hint()
+        #expect(!events.contains { if case .penalty = $0 { true } else { false } })
     }
 
     // MARK: Skip, round log, result
@@ -320,9 +337,10 @@ struct GameEngineTests {
         #expect(result.score == 2)
         #expect(result.hintsUsed == 1)
         #expect(result.noHintWords == 1)
-        // 30 ticks plus the 5 s hint penalty.
-        #expect(result.elapsedSeconds == 35)
-        #expect(result.averageSecondsPerWord == 17)
+        // 30 ticks plus the 3 s hint penalty.
+        #expect(result.elapsedSeconds == 33)
+        #expect(result.playedSeconds == 30)
+        #expect(result.averageSecondsPerWord == 16)
     }
 
     @Test func untouchedWordOnScreenIsNotLogged() {

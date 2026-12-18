@@ -96,7 +96,7 @@ struct DailyView: View {
         VStack(alignment: .leading, spacing: 0) {
             DailyPanelTitle(number: today)
                 .padding(.bottom, 6)
-            Text(L10n.dailyTodayText(penalty: 5))
+            Text(L10n.dailyTodayText(penalty: HintPolicy.penaltySteps[0]...HintPolicy.penaltySteps[2]))
                 .textStyle(.calloutRegular)
                 .foregroundStyle(Ink.textMuted)
                 .fixedSize(horizontal: false, vertical: true)

@@ -81,6 +81,8 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
   Back removes the last letter, holding it clears all. Each Hint press selects the next right letter.
 - Free: 5 hints a day, 2 per word, 200 words per language, 5 categories, the 5×5 grid, Easy and Medium.
   Premium: 5 hints per word with no daily limit, Hard, 4×4, 6×6, all categories, daily archive, streak freeze, no ads.
+- Hint cost (timed and Daily, free and Premium): 3 s, 5 s, then 8 s per further hint on the same word
+  (`HintPolicy.penaltySteps`); free in Freeplay and Review. `timeMs` includes it, `playedMs` (rate limit) doesn't.
 - Automatic paywalls go through `PaywallTriggers` (never for Premium, at most one per session).
 - Founder = Premium bought before 2.x (`StoreService.founderCutoff`).
 - Daily: day 1 = 2026-12-01 (local day in the app, UTC on the server). `daily/{n}` is published ahead and never rewritten
