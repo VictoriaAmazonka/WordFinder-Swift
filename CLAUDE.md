@@ -33,7 +33,7 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
 
 | Folder | Contents |
 |---|---|
-| `WordFinder/Core` | UI-free logic: `Grid`, `Game` (`GameEngine`, `HintPolicy`, `GameTimer`), `Daily`, `Models`, `Sync` (merge rules) |
+| `WordFinder/Core` | UI-free logic: `Grid`, `Game` (`GameEngine`, `HintPolicy`, `GameTimer`), `Daily`, `Models`, `Onboarding` (`PracticeRound`), `Sync` (merge rules) |
 | `WordFinder/Data` | SQLite wrapper, `GameRepository`, `Migrations` (schema v5), content sync, legacy import, `ContentPack` |
 | `WordFinder/Store` | `StoreService`, `FounderStatus`, `PaywallTriggers` |
 | `WordFinder/Services` | settings, feedback, analytics, remote content; `Sync`, `Daily`, `Ads`, `Leaderboard`, `Firebase` |
@@ -83,6 +83,8 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
   Premium: 5 hints per word with no daily limit, Hard, 4×4, 6×6, all categories, daily archive, streak freeze, no ads.
 - Hint cost (timed and Daily, free and Premium): 3 s, 5 s, then 8 s per further hint on the same word
   (`HintPolicy.penaltySteps`); free in Freeplay and Review. `timeMs` includes it, `playedMs` (rate limit) doesn't.
+- How to play is a practice round (two fixed words on a 3×3 board) before the first game, also opened from Me. The first
+  game and its clock start after it; it never stores, scores or spends daily hints.
 - Automatic paywalls go through `PaywallTriggers` (never for Premium, at most one per session).
 - Founder = Premium bought before 2.x (`StoreService.founderCutoff`).
 - Daily: day 1 = 2026-12-01 (local day in the app, UTC on the server). `daily/{n}` is published ahead and never rewritten
@@ -97,6 +99,7 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
 
 Mockups (private canvas): https://claude.ai/artifact/QFEcwtZW7P8XhJscBn2bcL
 Play tab (newer, replaces Home there): https://claude.ai/artifact/RpVkZtY31fxgKhJ5iDbFJ9
+Onboarding: https://claude.ai/artifact/QJzpVejSFVAxqTXqU4AVia
 
 - Screens use only `Ink.*` colors (`Theme.swift`), `Font.unbounded/manrope` / `.textStyle(_:)` and the shared components:
   no hex in screens. Dark-first. Fonts: Unbounded (headings, tiles, numbers), Manrope (UI).
@@ -108,6 +111,8 @@ Play tab (newer, replaces Home there): https://claude.ai/artifact/RpVkZtY31fxgKh
 - All timings live in `Features/Common/Motion.swift` and `Motion+<Area>.swift`, never inline in views.
 - Haptic and sound (the system keyboard click) only when a letter is touched (`FeedbackService.letterTap`):
   buttons, events and other screens are silent. Every animation has a calm Reduce Motion fallback.
+- Tab pages enter section by section on every visit: give each top-level section `.pageEntrance(index)`
+  (`Motion+Pages.swift`). Pushed screens keep the system slide.
 - Animations never block input; none in the game loop is longer than 0.6 s. Target 60 fps on an iPhone 12.
 
 ## Status

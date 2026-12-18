@@ -80,6 +80,10 @@ struct GameView: View {
             if let engine {
                 content(engine)
             }
+            if isShowingHowTo {
+                HowToPlayView(onClose: finishHowTo)
+                    .transition(.opacity)
+            }
         }
         .task { startIfNeeded() }
         .onChange(of: scenePhase) { _, phase in
@@ -122,9 +126,6 @@ struct GameView: View {
                     isExitConfirmed = true
                     isAskingToExit = false
                 })
-        }
-        .wfSheet(isPresented: $isShowingHowTo, onDismiss: { engine?.timer.resume(.dialog) }) {
-            HowToPlayView { isShowingHowTo = false }
         }
         .wfSheet(isPresented: $isShowingOutOfHints, onDismiss: {
             engine?.refreshHints()
@@ -661,6 +662,11 @@ struct GameView: View {
 
     private func startIfNeeded() {
         guard engine == nil, let repository = app.repository else { return }
+        // The very first game starts (and its clock runs) only after the practice round.
+        if app.settings.isFirstGame {
+            isShowingHowTo = true
+            return
+        }
         let store = app.store
         // Options that are locked again (e.g. after a refund) fall back to the standard ones.
         let locks = SetupLocks(isPro: store.isPro, freeCategoryIds: repository.freeCategoryIds())
@@ -690,14 +696,15 @@ struct GameView: View {
         }
         engine.start(mode: mode)
 
-        if app.settings.isFirstGame {
-            app.settings.isFirstGame = false
-            engine.timer.pause(.dialog)
-            isShowingHowTo = true
-        }
         #if DEBUG
         applyDebugState(engine)
         #endif
+    }
+
+    private func finishHowTo() {
+        app.settings.isFirstGame = false
+        withAnimation(Motion.fade) { isShowingHowTo = false }
+        startIfNeeded()
     }
 
     #if DEBUG

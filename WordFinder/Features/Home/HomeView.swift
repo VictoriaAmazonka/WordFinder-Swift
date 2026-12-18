@@ -11,6 +11,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                    .pageEntrance(0)
                 if let newWords = app.remoteContent.bannerCounts[app.settings.language] {
                     NewWordsBanner(count: newWords, isPro: app.store.isPro) {
                         withAnimation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner) {
@@ -18,20 +19,25 @@ struct HomeView: View {
                         }
                     }
                     .padding(.top, 12)
+                    .pageEntrance(1)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
                 quickPlayHeader
                     .padding(.top, 24)
+                    .pageEntrance(1)
                 ClassicCard { mode in
                     router.startGame(mode)
                 }
                 .padding(.top, 8)
+                .pageEntrance(2)
                 ZenRow {
                     router.startGame(.freeplay)
                 }
                 .padding(.top, 18)
+                .pageEntrance(3)
                 DailyRow()
                     .padding(.top, 18)
+                    .pageEntrance(4)
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
@@ -190,12 +196,15 @@ private struct ClassicCard: View {
     }
 }
 
-/// Decorative 5×5 board (176 pt) with one found word in the player's word language.
+/// Decorative 5×5 board (176 pt) with one word in the player's word language, found letter by letter each time
+/// the tab opens.
 private struct PreviewBoard: View {
     let language: Language
 
+    @Environment(\.isPageShown) private var isPageShown
+
     /// Cells of the found word, in path order: FOUND / СЛОВО.
-    private static let path: Set<Int> = [1, 6, 7, 12, 13]
+    private static let path: [Int] = [1, 6, 7, 12, 13]
 
     private var letters: [String] {
         switch language {
@@ -219,12 +228,17 @@ private struct PreviewBoard: View {
     }
 
     private func tile(_ index: Int) -> some View {
-        let isFound = Self.path.contains(index)
+        let step = Self.path.firstIndex(of: index)
+        let isFound = step != nil && isPageShown
+        let delay = Motion.previewTraceDelay(step: step ?? 0)
         return Text(letters[index])
             .textStyle(.previewLetter)
             .foregroundStyle(isFound ? Ink.textOnLight : Ink.textMuted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(isFound ? Ink.teal : Ink.surfaceTile, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            // The color changes while the tile is edge-on, as on the game board.
+            .wfAnimation(isFound ? Motion.flipColor.delay(delay + Motion.flipInDuration) : nil, value: isFound)
+            .flipWave(isOn: isFound, delay: delay)
     }
 }
 

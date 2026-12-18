@@ -12,14 +12,27 @@ struct StatTile: View {
     let caption: String
     var valueColor: Color = Ink.text
     var size: Size = .regular
+    /// Set on tab pages: shown instead of `value`, counting up each time the page opens.
+    var count: Int?
+
+    init(value: String, caption: String, valueColor: Color = Ink.text, size: Size = .regular) {
+        self.value = value
+        self.caption = caption
+        self.valueColor = valueColor
+        self.size = size
+    }
+
+    init(count: Int, caption: String, valueColor: Color = Ink.text, size: Size = .regular) {
+        self.init(value: "\(count)", caption: caption, valueColor: valueColor, size: size)
+        self.count = count
+    }
 
     var body: some View {
         VStack(spacing: size == .regular ? 4 : 0) {
-            Text(value)
+            number
                 .textStyle(.stat)
                 .foregroundStyle(valueColor)
                 .monospacedDigit()
-                .contentTransition(.numericText())
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(caption)
@@ -33,5 +46,14 @@ struct StatTile: View {
         .frame(maxWidth: .infinity)
         .background(Ink.surface, in: RoundedRectangle(cornerRadius: size == .regular ? 18 : Ink.Radius.row, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var number: some View {
+        if let count {
+            PageCountText(count: count)
+        } else {
+            Text(value).contentTransition(.numericText())
+        }
     }
 }

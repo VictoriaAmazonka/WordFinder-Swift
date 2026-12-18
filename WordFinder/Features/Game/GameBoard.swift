@@ -34,7 +34,7 @@ struct BoardSnapshot: Equatable {
 ///   from the end of the path: one that starts elsewhere waits until the finger reaches the last letter.
 struct GameBoard: View {
     let board: BoardSnapshot
-    /// Tiles per side (4, 5 or 6).
+    /// Tiles per side (4, 5 or 6; 3 in "How to play").
     var size: Int = GameEngine.defaultGridSize
     /// False while a solved board is held on screen; a touch then calls `onInactiveTouch`.
     var isInteractive = true
@@ -49,7 +49,8 @@ struct GameBoard: View {
     /// Tile side and gap at full size for a board with `size` tiles per side.
     static func layout(for size: Int) -> (tile: CGFloat, gap: CGFloat) {
         switch size {
-        case ...4: (72, Ink.Space.tileGap)
+        case ...3: (88, 10) // "How to play"
+        case 4: (72, Ink.Space.tileGap)
         case 5: (Ink.Size.tile, Ink.Space.tileGap)
         default: (52, 6)
         }

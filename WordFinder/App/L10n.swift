@@ -25,7 +25,6 @@ enum L10n {
     static var freeplay: String { s("Freeplay") }
     static var answers: String { s("Answers") }
     static var timeLeft: String { s("TimeLeft") }
-    static var next: String { s("Next") }
     static var exitGame: String { s("ExitGame") }
     static var yes: String { s("Yes") }
     static var no: String { s("No") }
@@ -37,14 +36,6 @@ enum L10n {
     static var answeredTotal: String { s("AnsweredTotal") }
     static var play: String { s("Play") }
     static var howToPlay: String { s("HowToPlay") }
-    static var howToPlay1: String { s("HowToPlay1") }
-    static var howToPlay2: String {
-        let cost = HintPolicy.penaltySteps
-        return f("HowToPlay2", HintPolicy.freePerWord, HintPolicy.freeDailyLimit, cost[0], cost[1], cost[2])
-    }
-    static var howToPlay3: String { s("HowToPlay3") }
-    static var skipTheWord: String { s("SkipTheWord") }
-    static var getAHint: String { s("GetAHint") }
     static var congratulations: String { s("Congratulations") }
     static var noWordsFree: String { s("NoWordsFree") }
     static var noWordsPremium: String { s("NoWordsPremium") }

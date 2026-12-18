@@ -3193,23 +3193,6 @@
         }
       }
     },
-    "GetAHint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get a Hint"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Візьміть підказку"
-          }
-        }
-      }
-    },
     "Hint" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3227,6 +3210,312 @@
         }
       }
     },
+    "HowTo.Clue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clue"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Опис"
+          }
+        }
+      }
+    },
+    "HowTo.Hint.Finish" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now finish the word. You can tap Hint again."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тепер завершіть слово. Підказку можна взяти ще раз."
+          }
+        }
+      }
+    },
+    "HowTo.Hint.SolvedText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A hint is always one tap away."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підказка завжди поруч."
+          }
+        }
+      }
+    },
+    "HowTo.Hint.SolvedTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it!"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Є!"
+          }
+        }
+      }
+    },
+    "HowTo.Hint.Text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap Hint to reveal the next letter."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Натисніть «Підказка», щоб відкрити наступну літеру."
+          }
+        }
+      }
+    },
+    "HowTo.Hint.Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stuck? Take a hint"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібна підказка?"
+          }
+        }
+      }
+    },
+    "HowTo.NotTouching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letters must touch: up, down, left or right."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Літери мають бути поруч: вгорі, внизу, ліворуч або праворуч."
+          }
+        }
+      }
+    },
+    "HowTo.Ready.Hints" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d free a day. In timed games each one costs seconds."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d безкоштовних на день. У грі на час кожна забирає секунди."
+          }
+        }
+      }
+    },
+    "HowTo.Ready.HintsTimed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In timed games each one costs seconds."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У грі на час кожна забирає секунди."
+          }
+        }
+      }
+    },
+    "HowTo.Ready.Skip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too hard? Move on to the next word."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Заважко? Переходьте до наступного слова."
+          }
+        }
+      }
+    },
+    "HowTo.Ready.Text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solve as many words as you can."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Розгадайте якнайбільше слів."
+          }
+        }
+      }
+    },
+    "HowTo.Ready.Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’re ready"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Усе готово"
+          }
+        }
+      }
+    },
+    "HowTo.Skip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пропустити"
+          }
+        }
+      }
+    },
+    "HowTo.Trace.SolvedText" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One clue, one hidden word."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Один опис — одне сховане слово."
+          }
+        }
+      }
+    },
+    "HowTo.Trace.SolvedTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That’s it!"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Саме так!"
+          }
+        }
+      }
+    },
+    "HowTo.Trace.Text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slide from letter to letter:\nup, down, left or right."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ведіть від літери до літери:\nвгору, вниз, ліворуч або праворуч."
+          }
+        }
+      }
+    },
+    "HowTo.Trace.Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find the word"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Знайдіть слово"
+          }
+        }
+      }
+    },
+    "HowTo.WrongWord" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not this word. Try again."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не це слово. Спробуйте ще."
+          }
+        }
+      }
+    },
     "HowToPlay" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3240,57 +3529,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Як грати?"
-          }
-        }
-      }
-    },
-    "HowToPlay1" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect the letters to form the word that matches the description. Each letter must be next to the last one: up, down, left or right."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "З’єднуйте літери, щоб утворити слово, яке відповідає опису. Кожна літера має бути поруч із попередньою: вгорі, внизу, ліворуч або праворуч."
-          }
-        }
-      }
-    },
-    "HowToPlay2" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "If you're stuck, tap the Hint button. You can use up to %1$lld hints per word and %2$lld hints per day in the free version. In timed games and the Daily Challenge a hint costs time: %3$lld s, then %4$lld s, then %5$lld s for each next one on the same word."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Якщо ви застрягли, натисніть кнопку \"Підказка\". Ви можете використовувати до %1$lld підказок на слово і %2$lld підказок на день у безкоштовній версії. В іграх на час і в щоденному виклику підказка коштує часу: %3$lld с, потім %4$lld с, далі по %5$lld с за кожну наступну на те саме слово."
-          }
-        }
-      }
-    },
-    "HowToPlay3" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap the Next button to skip the current word and move to the next one."
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Натисніть кнопку \"Далі\", щоб пропустити поточне слово і перейти до наступного."
           }
         }
       }
@@ -4260,23 +4498,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Новий рекорд!"
-          }
-        }
-      }
-    },
-    "Next" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Next"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Далі"
           }
         }
       }
@@ -6334,23 +6555,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Мої слова"
-          }
-        }
-      }
-    },
-    "SkipTheWord" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip the Word"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пропустіть слово"
           }
         }
       }

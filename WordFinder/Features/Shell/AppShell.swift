@@ -20,6 +20,7 @@ struct AppShell: View {
                     if visitedTabs.contains(tab) {
                         let isActive = router.tab == tab
                         tabContent(tab)
+                            .tabPage(isActive: isActive)
                             .opacity(isActive ? 1 : 0)
                             .allowsHitTesting(isActive)
                             .accessibilityHidden(!isActive)
@@ -73,17 +74,8 @@ struct AppShell: View {
             if isHome { showSoftPaywallIfDue() }
         }
         #if DEBUG
-        .overlay {
-            if isShowingDebugHowToPlay {
-                ZStack {
-                    Ink.scrim.ignoresSafeArea()
-                    HowToPlayView { isShowingDebugHowToPlay = false }
-                        .padding(24)
-                        .frame(maxWidth: 360)
-                        .background(Ink.surface, in: RoundedRectangle(cornerRadius: Ink.Radius.cardLarge, style: .continuous))
-                        .padding(24)
-                }
-            }
+        .fullScreenCover(isPresented: $isShowingDebugHowToPlay) {
+            HowToPlayView { isShowingDebugHowToPlay = false }
         }
         .task { applyDebugLaunch() }
         #endif

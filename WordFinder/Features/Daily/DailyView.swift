@@ -25,23 +25,30 @@ struct DailyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                    .pageEntrance(0)
                 if let result {
                     let summary = DailySummary(result: result, streak: daily.streak, date: daily.date(of: today))
                     DailyResultCard(summary: summary, barsShown: blocksShown)
                         .padding(.top, 14)
+                        .pageEntrance(1)
                     shareButton(summary)
                         .padding(.top, 12)
+                        .pageEntrance(2)
                     if app.leaderboard.isAvailable {
                         ratingRow(today)
                             .padding(.top, 10)
+                            .pageEntrance(2)
                     }
                 } else {
                     todayCard(today)
                         .padding(.top, 14)
+                        .pageEntrance(1)
                 }
                 weekCard
                     .padding(.top, 18)
+                    .pageEntrance(3)
                 archive
+                    .pageEntrance(4)
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
@@ -212,7 +219,7 @@ struct DailyView: View {
                 }
                 HStack(spacing: 6) {
                     ForEach(week) { day in
-                        dayColumn(day)
+                        dayColumn(day, index: day.number - (week.first?.number ?? day.number))
                     }
                 }
                 .padding(.top, 12)
@@ -230,7 +237,7 @@ struct DailyView: View {
         return week.contains { $0.state == .frozen } ? L10n.dailyFreezeUsed : L10n.dailyFreezeNotePremium
     }
 
-    private func dayColumn(_ day: DailyService.WeekDay) -> some View {
+    private func dayColumn(_ day: DailyService.WeekDay, index: Int) -> some View {
         let isToday = day.number == daily.today
         let isWaitingForBurst = day.state == .done && daily.pendingCelebration == day.number && burstDay != day.number
         return VStack(spacing: 6) {
@@ -264,6 +271,8 @@ struct DailyView: View {
                 }
             }
             .frame(width: 32, height: 32)
+            .weekDotEntrance(index: index, isFilled: day.state == .done || day.state == .frozen,
+                             isEnabled: daily.pendingCelebration != day.number)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)

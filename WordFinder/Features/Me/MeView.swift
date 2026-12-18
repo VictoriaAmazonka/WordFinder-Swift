@@ -16,6 +16,7 @@ struct MeView: View {
     @State private var newThisMonth = 0
     @State private var isChoosingLanguage = false
     @State private var isPickingNickname = false
+    @State private var isShowingHowToPlay = false
     @State private var isConfirmingDelete = false
     @State private var isDeleting = false
     @State private var deleteMessage: (text: String, isError: Bool)?
@@ -32,27 +33,37 @@ struct MeView: View {
                     .foregroundStyle(Ink.text)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
+                    .pageEntrance(0)
 
                 Group {
                     if isPro { premiumCard } else { upgradeCard }
                 }
                 .padding(.top, 14)
+                .pageEntrance(1)
 
                 groupLabel(L10n.shellMeBestScores)
+                    .pageEntrance(2)
                 bestScores
+                    .pageEntrance(2)
                 progressRows
                     .padding(.top, 8)
+                    .pageEntrance(3)
 
                 if app.leaderboard.isAvailable {
                     groupLabel(L10n.leaderboardMeGroup)
+                        .pageEntrance(4)
                     ratingGroup
+                        .pageEntrance(4)
                 }
 
                 groupLabel(L10n.shellMeSettings)
+                    .pageEntrance(5)
                 settingsGroup(settings)
+                    .pageEntrance(5)
 
                 restore
                     .padding(.top, 6)
+                    .pageEntrance(5)
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
@@ -70,6 +81,9 @@ struct MeView: View {
         .onChange(of: settings.language) { refresh() }
         .onChange(of: app.remoteContent.contentRevision) { refresh() }
         .onChange(of: app.sync.revision) { refresh() }
+        .fullScreenCover(isPresented: $isShowingHowToPlay) {
+            HowToPlayView(isReplay: true) { isShowingHowToPlay = false }
+        }
         .wfSheet(isPresented: $isPickingNickname) {
             NicknameSheet { isPickingNickname = false }
         }
@@ -169,7 +183,7 @@ struct MeView: View {
         return HStack(spacing: 8) {
             ForEach(timedDurations, id: \.self) { minutes in
                 let score = scores[minutes] ?? 0
-                StatTile(value: "\(score)",
+                StatTile(count: score,
                          caption: L10n.shellMinutesShort(minutes),
                          valueColor: top > 0 && score == top ? Ink.gold : Ink.text,
                          size: .compact)
@@ -280,6 +294,9 @@ struct MeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 12)
+            }
+            SettingsValueRow(title: L10n.howToPlay, value: "") {
+                isShowingHowToPlay = true
             }
         }
     }

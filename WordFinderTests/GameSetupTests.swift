@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import WordFinder
 
 /// Phase 5: Premium locks, the stored setup, word-filter fallbacks and grid sizes in the engine.
@@ -11,6 +12,23 @@ struct GameSetupTests {
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
         return defaults
+    }
+
+    // MARK: Icons
+
+    @Test func everyCategoryHasItsOwnIconAndEverySymbolExists() throws {
+        let csv = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Content/categories.csv")
+        let ids = try String(contentsOf: csv, encoding: .utf8).split(whereSeparator: \.isNewline).dropFirst()
+            .compactMap { $0.split(separator: ",").first.flatMap { Int($0) } }
+        #expect(!ids.isEmpty)
+        #expect(Set(ids) == Set(CategoryIcon.symbols.keys))
+        #expect(Set(CategoryIcon.symbols.values).count == CategoryIcon.symbols.count)
+        let symbols = Array(CategoryIcon.symbols.values) + Complexity.allCases.map(\.symbol)
+            + [CategoryIcon.allWords, CategoryIcon.more, CategoryIcon.fallback]
+        for symbol in symbols {
+            #expect(UIImage(systemName: symbol) != nil, "\(symbol)")
+        }
     }
 
     // MARK: Locks

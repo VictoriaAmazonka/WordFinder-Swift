@@ -30,19 +30,24 @@ struct WordsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header
+                    .pageEntrance(0)
                 stats
                     .padding(.top, 16)
+                    .pageEntrance(1)
                 if let review {
                     reviewCard(language: review.language, count: review.count)
                         .padding(.top, 12)
+                        .pageEntrance(2)
                         .wfTransition(.opacity)
                 }
                 if words.isEmpty {
                     emptyCard
                         .padding(.top, 16)
+                        .pageEntrance(3)
                 } else {
                     searchField
                         .padding(.top, 16)
+                        .pageEntrance(3)
                     if filtered.isEmpty {
                         Text(L10n.wordsNoMatches(query))
                             .textStyle(.callout)
@@ -56,6 +61,7 @@ struct WordsView: View {
                             lookUp = LookUpTerm(term: word.word.lowercased())
                         }
                         .padding(.top, 8)
+                        .pageEntrance(4)
                     }
                 }
             }
@@ -89,9 +95,9 @@ struct WordsView: View {
 
     private var stats: some View {
         HStack(spacing: 8) {
-            StatTile(value: "\(total.found)", caption: L10n.wordsFound, size: .compact)
-            StatTile(value: "\(total.noHints)", caption: L10n.wordsNoHints, valueColor: Ink.success, size: .compact)
-            StatTile(value: "\(total.toReview)", caption: L10n.wordsToReview, valueColor: Ink.emberSoft, size: .compact)
+            StatTile(count: total.found, caption: L10n.wordsFound, size: .compact)
+            StatTile(count: total.noHints, caption: L10n.wordsNoHints, valueColor: Ink.success, size: .compact)
+            StatTile(count: total.toReview, caption: L10n.wordsToReview, valueColor: Ink.emberSoft, size: .compact)
         }
     }
 
