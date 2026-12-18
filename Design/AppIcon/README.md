@@ -72,5 +72,6 @@ Liquid Glass layers on iOS 26+. The SVGs here can be imported into Icon Composer
 (ground, tiles, letters, path) if we move to a `.icon` later; the `.appiconset` above keeps working.
 
 ## Chosen
-Candidate **D** (one big "W" on full-bleed ember), from the plain set. It replaced **B** (2×2 tiles, picked in Phase 2).
-Installed as `AppIcon.png` / `AppIcon-dark.png` / `AppIcon-tinted.png` from `candidates/D-{light,dark,tinted}.png`.
+Candidate **F** (letterless 3×3 grid, the found word as one ember shape), from the plain set. It replaced **D** (big "W"),
+which had replaced **B** (2×2 tiles, picked in Phase 2).
+Installed as `AppIcon.png` / `AppIcon-dark.png` / `AppIcon-tinted.png` from `candidates/F-{light,dark,tinted}.png`.
