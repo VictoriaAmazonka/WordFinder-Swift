@@ -139,7 +139,7 @@ struct AppShell: View {
     private func applyDebugLaunch() {
         guard let screen = DebugLaunch.screen else { return }
         switch screen {
-        case .home, .classic: router.tab = .play
+        case .home: router.tab = .play
         case .categories: router.showCategories()
         case .daily: router.tab = .daily
         case .dailyGame:

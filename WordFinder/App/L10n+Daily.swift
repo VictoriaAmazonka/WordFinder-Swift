@@ -31,14 +31,16 @@ extension L10n {
         hours > 0 ? daily("Daily.NextIn.HoursMinutes", "Next in %1$d h %2$d min", hours, minutes)
             : daily("Daily.NextIn.Minutes", "Next in %d min", max(1, minutes))
     }
-    static func dailyNewPuzzleIn(hours: Int, minutes: Int) -> String {
-        hours > 0 ? daily("Daily.Home.NewIn", "New puzzle in %1$d h %2$d min", hours, minutes)
-            : daily("Daily.Home.NewInMinutes", "New puzzle in %d min", max(1, minutes))
+    static var dailyHomeTitle: String { daily("Daily.Home.Title", "Daily challenge") }
+    static func dailyTimeLeft(hours: Int, minutes: Int) -> String {
+        hours > 0 ? daily("Daily.Home.Left", "%1$d h %2$d min left", hours, minutes)
+            : daily("Daily.Home.LeftMinutes", "%d min left", max(1, minutes))
     }
     static func dailyHomeDone(solved: Int, time: String) -> String {
         daily("Daily.Home.Done", "Done for today: %1$d/5 in %2$@", solved, time)
     }
-    static var dailySeeResult: String { daily("Daily.Home.SeeResult", "See today's result") }
+    static var dailyHomePlay: String { daily("Daily.Home.Play", "Play") }
+    static var dailyHomeResult: String { daily("Daily.Home.Result", "Result") }
     static func dailyStreakChip(_ days: Int) -> String { daily("Daily.Home.StreakLabel", "Streak: %d", days) }
 
     static var dailyToday: String { daily("Daily.Today", "Today's challenge") }

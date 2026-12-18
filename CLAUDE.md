@@ -22,7 +22,7 @@ cd functions && npm test                                    # emulator and rules
 The scheme uses `WordFinder.storekit` for local purchases.
 
 DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugLaunch.swift`):
-- `-wfScreen home|daily|dailyGame|words|me|classic|categories|game|outOfHints|extraTime|trackingExplainer|gameOver|paywall|howToPlay|leaderboard`
+- `-wfScreen home|daily|dailyGame|words|me|categories|game|outOfHints|extraTime|trackingExplainer|gameOver|paywall|howToPlay|leaderboard`
   (add `-IsFirstGame '<false/>'` to skip How to play). `-wfScreen` runs never touch the developer's iCloud.
 - State: `-wfGameState midWord|hint|solved`, `-wfGrid 4|5|6`, `-wfDaily fresh|done|streak`, `-wfWords demo` (writes to the
   simulator database), `-wfNewWords N`, `-wfLeaderboardMode timed2|timed5|timed10`, `-wfFakeLeaderboard YES`,
@@ -92,6 +92,7 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
 ## Design: "Ink & Ember"
 
 Mockups (private canvas): https://claude.ai/artifact/QFEcwtZW7P8XhJscBn2bcL
+Play tab (newer, replaces Home there): https://claude.ai/artifact/RpVkZtY31fxgKhJ5iDbFJ9
 
 - Screens use only `Ink.*` colors (`Theme.swift`), `Font.unbounded/manrope` / `.textStyle(_:)` and the shared components:
   no hex in screens. Dark-first. Fonts: Unbounded (headings, tiles, numbers), Manrope (UI).

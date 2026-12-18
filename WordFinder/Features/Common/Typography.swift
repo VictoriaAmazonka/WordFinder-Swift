@@ -115,6 +115,10 @@ struct TypeStyle: Sendable, Equatable {
     // Unbounded
     /// "WordFinder" logo on Home: 22/800, tracking −0.5.
     static let logo = TypeStyle(family: .unbounded, size: 22, weight: .heavy, tracking: -0.5, relativeTo: .title2)
+    /// "WordFinder" in the Home header (Play redesign): 22/700, tracking −0.02 em.
+    static let homeLogo = TypeStyle(family: .unbounded, size: 22, weight: .bold, tracking: -0.44, relativeTo: .title2)
+    /// Mode name on the Home quick-play card ("Classic"): 28/700, tracking −0.02 em.
+    static let modeTitle = TypeStyle(family: .unbounded, size: 28, weight: .bold, tracking: -0.56, relativeTo: .title1)
     /// Tab screen title ("Daily", "My words", "Me"): 22/700.
     static let screenTitle = TypeStyle(family: .unbounded, size: 22, weight: .bold, relativeTo: .title2)
     /// Pushed screen / sheet title ("Set up a game", "No hints left"): 20/700.
@@ -155,6 +159,16 @@ struct TypeStyle: Sendable, Equatable {
     static let buttonSmall = TypeStyle(family: .manrope, size: 15, weight: .bold, relativeTo: .subheadline)
     /// Section header ("Quick play"): 17/800.
     static let section = TypeStyle(family: .manrope, size: 17, weight: .heavy, relativeTo: .headline)
+    /// Home section header ("Quick play"): 20/800.
+    static let sectionLarge = TypeStyle(family: .manrope, size: 20, weight: .heavy, relativeTo: .title3)
+    /// Home mode row title ("Zen"): 18/800.
+    static let modeRowTitle = TypeStyle(family: .manrope, size: 18, weight: .heavy, relativeTo: .headline)
+    /// Home Daily row title ("Daily challenge #16"): 16/700.
+    static let dailyRowTitle = TypeStyle(family: .manrope, size: 16, weight: .bold, relativeTo: .headline)
+    /// Minutes on a Classic time button ("2", "5", "10"): 24/800.
+    static let minutes = TypeStyle(family: .manrope, size: 24, weight: .heavy, relativeTo: .title2)
+    /// Letter on the Home preview board: 14/700, fixed.
+    static let previewLetter = TypeStyle(family: .manrope, size: 14, weight: .bold, relativeTo: nil)
     /// Small section header ("Words this round", "This week", "Archive"): 15/800.
     static let sectionSmall = TypeStyle(family: .manrope, size: 15, weight: .heavy, relativeTo: .subheadline)
     /// Uppercase muted group label ("DIFFICULTY", "BEST SCORES"): 13/800, tracking 1.
@@ -169,6 +183,12 @@ struct TypeStyle: Sendable, Equatable {
     static let body = TypeStyle(family: .manrope, size: 15, weight: .semibold, relativeTo: .body)
     /// Callout: 14/500 (hero subtitle, clue in a list, descriptions).
     static let callout = TypeStyle(family: .manrope, size: 14, weight: .medium, relativeTo: .callout)
+    /// Regular text on Home cards (mode descriptions): 14/400, line-height 20.
+    static let calloutRegular = TypeStyle(family: .manrope, size: 14, weight: .regular, lineSpacing: 0.9, relativeTo: .callout)
+    /// Home header link ("Categories & difficulty"): 14/600.
+    static let link = TypeStyle(family: .manrope, size: 14, weight: .semibold, relativeTo: .callout)
+    /// Countdown in the Home Daily row: 13/400.
+    static let footnoteLight = TypeStyle(family: .manrope, size: 13, weight: .regular, relativeTo: .footnote)
     /// Emphasized callout: 14/700 (links, "142 / 200 free words").
     static let calloutStrong = TypeStyle(family: .manrope, size: 14, weight: .bold, relativeTo: .callout)
     /// Footnote: 13/700 (paywall links, trailing labels).
@@ -197,10 +217,8 @@ struct TypeStyle: Sendable, Equatable {
     static let caption = TypeStyle(family: .manrope, size: 12, weight: .medium, relativeTo: .caption1)
     /// Emphasized caption: 12/700 (week day letters, share card captions).
     static let captionStrong = TypeStyle(family: .manrope, size: 12, weight: .bold, relativeTo: .caption1)
-    /// Tab bar label: 11/700 (selected tab uses `tabLabelSelected`).
-    static let tabLabel = TypeStyle(family: .manrope, size: 11, weight: .bold, relativeTo: .caption2)
-    /// Selected tab bar label: 11/800.
-    static let tabLabelSelected = TypeStyle(family: .manrope, size: 11, weight: .heavy, relativeTo: .caption2)
+    /// Tab bar label: 12/700, selected or not.
+    static let tabLabel = TypeStyle(family: .manrope, size: 12, weight: .bold, relativeTo: .caption2)
 }
 
 extension View {

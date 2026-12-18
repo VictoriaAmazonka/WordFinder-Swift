@@ -1,23 +1,18 @@
 import SwiftUI
 
-/// Play tab (Main mockup): logo header, Daily challenge hero, Quick play modes, free-words progress.
+/// Play tab ("WordFinder Play screen redesign" mockup): logo header, Quick play with the Classic card
+/// (a time button starts the game at once), Zen and today's Daily challenge.
 struct HomeView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
-
-    @State private var isChoosingDuration = false
-    @State private var freeAnswered = 0
-    @State private var freeTotal = 0
-    @State private var proWords = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let isPro = app.store.isPro
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 if let newWords = app.remoteContent.bannerCounts[app.settings.language] {
-                    NewWordsBanner(count: newWords, isPro: isPro) {
+                    NewWordsBanner(count: newWords, isPro: app.store.isPro) {
                         app.feedback.tap()
                         withAnimation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner) {
                             app.remoteContent.dismissBanner()
@@ -27,52 +22,28 @@ struct HomeView: View {
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     .onAppear { app.feedback.soft() }
                 }
-                DailyHeroCard()
+                quickPlayHeader
+                    .padding(.top, 24)
+                ClassicCard { mode in
+                    app.feedback.tap()
+                    router.startGame(mode)
+                }
+                .padding(.top, 8)
+                ZenRow {
+                    app.feedback.tap()
+                    router.startGame(.freeplay)
+                }
+                .padding(.top, 18)
+                DailyRow()
                     .padding(.top, 18)
-
-                HStack(alignment: .firstTextBaseline) {
-                    Text(L10n.shellQuickPlay)
-                        .textStyle(.section)
-                        .foregroundStyle(Ink.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    categoriesLink
-                }
-                .padding(.horizontal, 2)
-                .padding(.top, 22)
-                .padding(.bottom, 10)
-
-                modeGrid
-
-                if !isPro, freeTotal > 0 {
-                    freeWordsCard
-                        .padding(.top, 14)
-                }
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)
-        .onAppear(perform: refresh)
-        #if DEBUG
-        .task { if DebugLaunch.screen == .classic { isChoosingDuration = true } }
-        #endif
-        .onChange(of: router.path.isEmpty) { _, isHome in if isHome { refresh() } }
-        .onChange(of: isPro) { refresh() }
-        .onChange(of: app.settings.language) { refresh() }
-        .onChange(of: app.remoteContent.contentRevision) { refresh() }
         .animation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner,
                    value: app.remoteContent.bannerCounts)
-        .wfSheet(isPresented: $isChoosingDuration) {
-            ClassicDurationSheet(onStart: { mode in
-                isChoosingDuration = false
-                router.startGame(mode)
-            }, onSetup: {
-                isChoosingDuration = false
-                router.showCategories()
-            })
-        }
     }
 
     // MARK: - Header
@@ -80,25 +51,23 @@ struct HomeView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text("\(Text(verbatim: "Word"))\(Text(verbatim: "Finder").foregroundStyle(Ink.ember))")
-                .textStyle(.logo)
+                .textStyle(.homeLogo)
                 .foregroundStyle(Ink.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
                 .accessibilityLabel(Text(verbatim: "WordFinder"))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if app.daily.streak > 0 {
-                StreakChip(days: app.daily.streak) {
-                    app.feedback.tap()
-                    router.tab = .daily
-                }
-            }
             if app.leaderboard.isAvailable {
-                IconCircleButton(systemImage: "trophy", accessibilityLabel: L10n.leaderboardTitle) {
+                IconCircleButton(systemImage: "trophy", accessibilityLabel: L10n.leaderboardTitle,
+                                 iconSize: 18, iconWeight: .medium) {
                     app.feedback.tap()
                     let mode = LeaderboardMode(app.settings.lastMode) ?? .timed5
                     router.showLeaderboard(LeaderboardRequest(mode: mode, source: .home))
                 }
             }
-            IconCircleButton(systemImage: "gearshape", accessibilityLabel: L10n.settings) {
+            IconCircleButton(systemImage: "gearshape", accessibilityLabel: L10n.settings,
+                             iconSize: 19, iconWeight: .medium) {
                 app.feedback.tap()
                 router.tab = .me
             }
@@ -106,78 +75,20 @@ struct HomeView: View {
         .frame(height: 44)
     }
 
-    // MARK: - Quick play
-
-    private var categoriesLink: some View {
-        Button {
-            app.feedback.tap()
-            router.showCategories()
-        } label: {
-            Text(L10n.shellCategories)
-                .textStyle(.calloutStrong)
-                .foregroundStyle(Ink.teal)
-                .frame(minHeight: Ink.Size.minTouch)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.vertical, -12) // keeps the 44 pt touch target without moving the section header
-    }
-
-    private var modeGrid: some View {
-        Grid(horizontalSpacing: Ink.Space.gridGap, verticalSpacing: Ink.Space.gridGap) {
-            GridRow {
-                ModeTile(title: L10n.shellClassic, caption: L10n.shellClassicCaption,
-                         systemImage: "timer", tint: Ink.teal) {
-                    app.feedback.tap()
-                    isChoosingDuration = true
-                }
-                ModeTile(title: L10n.shellSurvival, caption: L10n.shellSurvivalCaption,
-                         systemImage: "bolt", tint: Ink.ember, isSoon: true)
+    private var quickPlayHeader: some View {
+        HStack(spacing: 8) {
+            Text(L10n.shellQuickPlay)
+                .textStyle(.sectionLarge)
+                .foregroundStyle(Ink.text)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button(L10n.shellCategories) {
+                app.feedback.tap()
+                router.showCategories()
             }
-            GridRow {
-                ModeTile(title: L10n.shellZen, caption: L10n.shellZenCaption,
-                         systemImage: "water.waves", tint: Ink.success) {
-                    app.feedback.tap()
-                    router.startGame(.freeplay)
-                }
-                ModeTile(title: L10n.shellMultiWord, caption: L10n.shellMultiWordCaption,
-                         systemImage: "square.grid.3x3", tint: Ink.gold, isSoon: true)
-            }
+            .buttonStyle(TextLinkButtonStyle(textStyle: .link))
         }
-    }
-
-    // MARK: - Free words
-
-    private var freeWordsCard: some View {
-        Button {
-            app.feedback.tap()
-            router.showPaywall(source: .home)
-        } label: {
-            VStack(spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(L10n.shellFreeWords(answered: freeAnswered, total: freeTotal))
-                        .textStyle(.calloutHeavy)
-                        .foregroundStyle(Ink.text)
-                    Spacer(minLength: 8)
-                    if proWords > 0 {
-                        Text(L10n.shellUnlockWords(proWords.formatted()))
-                            .textStyle(.footnoteHeavy)
-                            .foregroundStyle(Ink.gold)
-                    }
-                }
-                ProgressTrack(value: Double(freeAnswered) / Double(max(freeTotal, 1)), fill: Ink.gold)
-            }
-            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-            .cardBackground(.standard)
-        }
-        .buttonStyle(.pressScale)
-    }
-
-    private func refresh() {
-        guard let repository = app.repository else { return }
-        freeAnswered = repository.countAnswered(includePro: false)
-        freeTotal = repository.countWords(includePro: false)
-        proWords = repository.countProWords()
+        .frame(minHeight: Ink.Size.minTouch)
     }
 }
 
@@ -219,12 +130,158 @@ private struct NewWordsBanner: View {
     }
 }
 
-// MARK: - Daily hero
+// MARK: - Classic
 
-/// Daily challenge hero (Main mockup): "Daily challenge · #312", "5 words. Same for everyone.", the countdown to
-/// the next puzzle, today's progress and "Play today's challenge" (starts it at once). Once today is played:
-/// "Done for today: 4/5 in 1:42" and a button to the Daily tab.
-private struct DailyHeroCard: View {
+/// Classic card: what the mode is, a preview board with a found word, and one button per game length.
+private struct ClassicCard: View {
+    let onStart: (GameMode) -> Void
+
+    @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private let durations = [2, 5, 10]
+
+    var body: some View {
+        VStack(spacing: 20) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.shellClassic)
+                        .textStyle(.modeTitle)
+                        .foregroundStyle(Ink.text)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .padding(.vertical, -1.5) // 32 pt line height
+                        .frame(minHeight: 32)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(L10n.shellClassicText)
+                        .textStyle(.calloutRegular)
+                        .foregroundStyle(Ink.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(L10n.shellTapTime)
+                        .textStyle(.calloutStrong)
+                        .foregroundStyle(Ink.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !dynamicTypeSize.isAccessibilitySize { // the text needs the whole width
+                    PreviewBoard(language: app.settings.language)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                ForEach(durations, id: \.self) { timeButton($0) }
+            }
+        }
+        .padding(21) // 20 pt plus the 1 pt border
+        .cardBackground(.hero)
+    }
+
+    private func timeButton(_ minutes: Int) -> some View {
+        let mode = GameMode.timed(minutes: minutes)
+        return Button {
+            onStart(mode)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(minutes.formatted()).textStyle(.minutes)
+                Text(L10n.shellMinutesUnit).textStyle(.calloutStrong)
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .foregroundStyle(Ink.onEmber)
+            .padding(.bottom, 2)
+            .frame(maxWidth: .infinity, minHeight: Ink.Size.button)
+            .background(Ink.ember, in: RoundedRectangle(cornerRadius: Ink.Radius.button, style: .continuous))
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityLabel(Text(verbatim: "\(L10n.shellClassic), \(L10n.mode(mode))"))
+    }
+}
+
+/// Decorative 5×5 board (176 pt) with one found word in the player's word language.
+private struct PreviewBoard: View {
+    let language: Language
+
+    /// Cells of the found word, in path order: FOUND / СЛОВО.
+    private static let path: Set<Int> = [1, 6, 7, 12, 13]
+
+    private var letters: [String] {
+        switch language {
+        case .english: "TFERASOULIKANDEMRIPOETBSG".map(String.init)
+        case .ukrainian: "ТСЕРАКЛОИНМАВОЕДРІПУЕТБСГ".map(String.init)
+        }
+    }
+
+    var body: some View {
+        Grid(horizontalSpacing: 5, verticalSpacing: 5) {
+            ForEach(0..<5, id: \.self) { row in
+                GridRow {
+                    ForEach(0..<5, id: \.self) { column in
+                        tile(row * 5 + column)
+                    }
+                }
+            }
+        }
+        .frame(width: 176, height: 176)
+        .accessibilityHidden(true)
+    }
+
+    private func tile(_ index: Int) -> some View {
+        let isFound = Self.path.contains(index)
+        return Text(letters[index])
+            .textStyle(.previewLetter)
+            .foregroundStyle(isFound ? Ink.textOnLight : Ink.textMuted)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isFound ? Ink.teal : Ink.surfaceTile, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+// MARK: - Zen and Daily rows
+
+private extension CardStyle {
+    /// Home row card: `surface`, radius 24.
+    static let homeRow = CardStyle(fill: Ink.surface, radius: Ink.Radius.cardLarge,
+                                   padding: EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 16))
+}
+
+/// Zen: the whole row starts a game without a timer.
+private struct ZenRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: "water.waves")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Ink.success)
+                    .frame(width: 26, height: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.shellZen)
+                        .textStyle(.modeRowTitle)
+                        .foregroundStyle(Ink.text)
+                    Text(L10n.shellZenCaption)
+                        .textStyle(.calloutRegular)
+                        .foregroundStyle(Ink.textMuted)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "play.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Ink.textOnLight)
+                    .frame(width: 44, height: 44)
+                    .background(Ink.success, in: Circle())
+            }
+            .padding(CardStyle.homeRow.padding)
+            .frame(maxWidth: .infinity, minHeight: 104)
+            .cardBackground(.homeRow)
+        }
+        .buttonStyle(.pressScale)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Today's Daily challenge: number, progress and the time left; the whole row plays it.
+/// Once today is played it shows the result ("4/5 · 1:42") and opens the Daily tab.
+private struct DailyRow: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
     @State private var isLoading = false
@@ -232,54 +289,63 @@ private struct DailyHeroCard: View {
     var body: some View {
         let daily = app.daily
         let result = daily.todayResult.flatMap { $0.isOnTime ? $0 : nil }
-        VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.dailyOverline(daily.today))
-                .textStyle(.overline)
-                .foregroundStyle(Ink.emberSoft)
-            Text(L10n.shellDailyTitle)
-                .textStyle(.hero)
-                .foregroundStyle(Ink.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-            Group {
-                if let result {
-                    Text(L10n.dailyHomeDone(solved: result.solved, time: DailySummary.clock(result.seconds)))
-                } else {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        Text(DailyView.countdown(to: daily.nextPuzzleDate, from: context.date, style: L10n.dailyNewPuzzleIn))
+        Button {
+            if result == nil { play() } else { showResult() }
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(Text(L10n.dailyHomeTitle)) \(Text(verbatim: "#\(daily.today)").foregroundStyle(Ink.emberSoft))")
+                        .textStyle(.dailyRowTitle)
+                        .foregroundStyle(Ink.text)
+                        .multilineTextAlignment(.leading)
+                    HStack(spacing: 10) {
+                        SegmentedProgress(total: DailyPicker.wordsPerDay, completed: result?.solved ?? 0,
+                                          track: Ink.dash, segmentWidth: 18, height: 5, spacing: 4)
+                            .accessibilityHidden(true)
+                        status(result)
+                            .textStyle(.footnoteLight)
+                            .foregroundStyle(Ink.textMuted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(result == nil ? L10n.dailyHomePlay : L10n.dailyHomeResult)
+                    .textStyle(.calloutStrong)
+                    .foregroundStyle(Ink.emberSoft)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .opacity(isLoading ? 0 : 1)
+                    .overlay { if isLoading { ProgressView().tint(Ink.emberSoft) } }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(Ink.surfaceTile, in: Capsule())
             }
-            .textStyle(.callout)
-            .foregroundStyle(Ink.textMuted)
-            SegmentedProgress(total: DailyPicker.wordsPerDay, completed: result?.solved ?? 0)
-                .padding(.vertical, 16)
-                .accessibilityHidden(true)
-            if result != nil {
-                Button(L10n.dailySeeResult) {
-                    app.feedback.tap()
-                    router.tab = .daily
-                }
-                .buttonStyle(.secondary(systemImage: "calendar"))
-            } else {
-                Button(action: play) {
-                    if isLoading { ProgressView().tint(Ink.onEmber) } else { Text(L10n.shellDailyPlay) }
-                }
-                .buttonStyle(.primary(systemImage: isLoading ? nil : "play.fill"))
-                .disabled(isLoading)
+            .padding(CardStyle.homeRow.padding)
+            .frame(maxWidth: .infinity, minHeight: 104)
+            .cardBackground(.homeRow)
+        }
+        .buttonStyle(.pressScale)
+        .disabled(isLoading)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func status(_ result: DailyResult?) -> some View {
+        if let result {
+            let clock = DailySummary.clock(result.seconds)
+            Text(verbatim: "\(result.solved)/\(DailyPicker.wordsPerDay) · \(clock)")
+                .accessibilityLabel(Text(L10n.dailyHomeDone(solved: result.solved, time: clock)))
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                Text(DailyView.countdown(to: app.daily.nextPuzzleDate, from: context.date, style: L10n.dailyTimeLeft))
             }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .topTrailing) {
-            TilePattern()
-                .rotationEffect(.degrees(12))
-                .opacity(0.16)
-                .offset(x: 30, y: -30)
-                .accessibilityHidden(true)
-        }
-        .cardBackground(.hero)
+    }
+
+    private func showResult() {
+        app.feedback.tap()
+        router.tab = .daily
     }
 
     /// Loads today's puzzle (published or bundled) and plays it; without one, the Daily tab explains.
@@ -297,215 +363,5 @@ private struct DailyHeroCard: View {
                 router.tab = .daily
             }
         }
-    }
-}
-
-/// Home streak chip (Main mockup): ember flame (flickers, `Motion+Daily`) and the streak, to the Daily tab.
-private struct StreakChip: View {
-    let days: Int
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Ink.ember)
-                    .flameFlicker()
-                Text(days.formatted())
-                    .textStyle(.streak)
-                    .foregroundStyle(Ink.emberSoft)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Ink.emberBackground, in: Capsule())
-            .frame(minHeight: Ink.Size.minTouch)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressScale)
-        .accessibilityLabel(L10n.dailyDaysInARow(days))
-    }
-}
-
-/// Decorative 4×3 grid of colored tiles behind the hero text.
-private struct TilePattern: View {
-    private let colors: [[Color]] = [
-        [Ink.ember, Ink.teal, Ink.ember, Ink.text],
-        [Ink.text, Ink.ember, Ink.teal, Ink.ember],
-        [Ink.teal, Ink.text, Ink.ember, Ink.teal],
-    ]
-
-    var body: some View {
-        Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-            ForEach(colors.indices, id: \.self) { row in
-                GridRow {
-                    ForEach(colors[row].indices, id: \.self) { column in
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(colors[row][column])
-                            .frame(width: 34, height: 34)
-                    }
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Mode tile
-
-/// Quick-play tile: 84 pt, `surface`, radius 20, padding 14; icon on top, title 15/800 and caption 12 muted at the bottom.
-private struct ModeTile: View {
-    let title: String
-    let caption: String
-    let systemImage: String
-    let tint: Color
-    var isSoon = false
-    var action: (() -> Void)? = nil
-
-    var body: some View {
-        Button {
-            action?()
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(tint)
-                        .frame(width: 22, height: 22)
-                        .accessibilityHidden(true)
-                    Spacer(minLength: 4)
-                    if isSoon { SoonChip() }
-                }
-                Spacer(minLength: 4)
-                Text(title)
-                    .textStyle(.sectionSmall)
-                    .foregroundStyle(Ink.text)
-                    .lineLimit(1)
-                Text(caption)
-                    .textStyle(.caption)
-                    .foregroundStyle(Ink.textMuted)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-            .cardBackground(CardStyle(fill: Ink.surface, radius: Ink.Radius.card, padding: EdgeInsets()))
-        }
-        .buttonStyle(.pressScale)
-        .disabled(action == nil)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-// MARK: - Classic duration sheet
-
-/// Bottom sheet for Classic: pick 2 · 5 · 10 minutes (shows the best score for each).
-private struct ClassicDurationSheet: View {
-    let onStart: (GameMode) -> Void
-    /// Opens Categories & difficulty.
-    let onSetup: () -> Void
-
-    @Environment(AppModel.self) private var app
-    private let durations = [2, 5, 10]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                Image(systemName: "timer")
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(Ink.teal)
-                    .frame(width: 56, height: 56)
-                    .background(Ink.tealBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.shellClassic)
-                        .textStyle(.title)
-                        .foregroundStyle(Ink.text)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(L10n.shellClassicSheetSubtitle)
-                        .textStyle(.callout)
-                        .foregroundStyle(Ink.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            Text(L10n.gameDuration)
-                .textStyle(.groupLabel)
-                .foregroundStyle(Ink.textMuted)
-                .padding(.top, 22)
-                .padding(.bottom, 8)
-
-            HStack(spacing: 8) {
-                ForEach(durations, id: \.self) { minutes in
-                    durationButton(minutes)
-                }
-            }
-
-            setupRow
-                .padding(.top, 12)
-        }
-        .padding(.bottom, 8)
-    }
-
-    /// The current Categories & difficulty choice; opens the screen.
-    private var setupRow: some View {
-        Button {
-            app.feedback.tap()
-            onSetup()
-        } label: {
-            HStack(spacing: 8) {
-                Text(setupSummary)
-                    .textStyle(.calloutStrong)
-                    .foregroundStyle(Ink.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                Text(L10n.categoriesChange)
-                    .textStyle(.calloutStrong)
-                    .foregroundStyle(Ink.teal)
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: Ink.Size.button)
-            .background(Ink.surfaceRaised, in: RoundedRectangle(cornerRadius: Ink.Radius.button, style: .continuous))
-        }
-        .buttonStyle(.pressScale)
-        .accessibilityLabel(Text("\(L10n.shellCategories): \(setupSummary)"))
-    }
-
-    /// "All words · Medium · 5×5", with locked options shown as they will be played.
-    private var setupSummary: String {
-        guard let repository = app.repository else { return "" }
-        let locks = SetupLocks(isPro: app.store.isPro, freeCategoryIds: repository.freeCategoryIds())
-        let setup = locks.effective(app.settings.gameSetup)
-        let category = setup.categoryId.flatMap { id in
-            repository.categorySummaries(includePro: true).first { $0.id == id }?.name
-        } ?? L10n.categoriesAllWords
-        return [category, L10n.gameComplexity(setup.difficulty), L10n.gridLabel(setup.grid)].joined(separator: " · ")
-    }
-
-    private func durationButton(_ minutes: Int) -> some View {
-        let mode = GameMode.timed(minutes: minutes)
-        let best = app.repository?.bestScore(duration: minutes) ?? 0
-        return Button {
-            app.feedback.tap()
-            onStart(mode)
-        } label: {
-            VStack(spacing: 4) {
-                Text(L10n.shellMinutesShort(minutes))
-                    .textStyle(.stat)
-                    .foregroundStyle(Ink.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(best > 0 ? L10n.shellBest(best) : " ")
-                    .textStyle(.caption)
-                    .foregroundStyle(Ink.textMuted)
-            }
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .background(Ink.surfaceRaised, in: RoundedRectangle(cornerRadius: Ink.Radius.buttonLarge, style: .continuous))
-        }
-        .buttonStyle(.pressScale)
-        .accessibilityLabel(Text(L10n.mode(mode)))
     }
 }

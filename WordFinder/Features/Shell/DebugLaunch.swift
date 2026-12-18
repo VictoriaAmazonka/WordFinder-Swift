@@ -2,7 +2,7 @@
 import Foundation
 
 /// DEBUG-only launch argument `-wfScreen <name>` that opens one screen directly (for screenshots):
-/// home, daily, words, me, game (2-minute game), outOfHints (game + Out-of-hints sheet), gameOver (sample result), paywall, howToPlay, classic (Home + duration sheet),
+/// home, daily, words, me, game (2-minute game), outOfHints (game + Out-of-hints sheet), gameOver (sample result), paywall, howToPlay,
 /// categories (Categories & difficulty), leaderboard (global rating with fake boards; the nickname picker opens on the first
 /// visit unless `-Leaderboard.Nickname <name>` is passed; `-wfLeaderboardMode timed2|timed5|timed10`).
 /// `-wfFakeLeaderboard YES` uses the fake boards on other screens too (e.g. the Game over rank row, Me).
@@ -15,8 +15,6 @@ enum DebugLaunch {
         case home, daily, words, me, game, gameOver, paywall, howToPlay
         /// A 2-minute game with the Out-of-hints sheet open.
         case outOfHints
-        /// Home with the Classic duration sheet open.
-        case classic
         /// Categories & difficulty.
         case categories
         /// Global rating sheet (fake data, Phase 6).

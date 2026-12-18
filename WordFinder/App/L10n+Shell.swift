@@ -16,24 +16,16 @@ extension L10n {
     static var shellTabWords: String { shell("Shell.Tab.Words", "Words") }
     static var shellTabMe: String { shell("Shell.Tab.Me", "Me") }
     static var shellSoon: String { shell("Shell.Soon", "Soon") }
-    static var shellDailyOverline: String { shell("Shell.Home.DailyOverline", "Daily challenge") }
-    static var shellDailyTitle: String { shell("Shell.Home.DailyTitle", "5 words.\nSame for everyone.") }
     static var shellDailyPlay: String { shell("Shell.Home.DailyPlay", "Play today's challenge") }
     static var shellQuickPlay: String { shell("Shell.Home.QuickPlay", "Quick play") }
     static var shellCategories: String { shell("Shell.Home.Categories", "Categories & difficulty") }
     static var shellClassic: String { shell("Shell.Home.Classic", "Classic") }
-    static var shellClassicCaption: String { shell("Shell.Home.ClassicCaption", "2 · 5 · 10 min") }
-    static var shellSurvival: String { shell("Shell.Home.Survival", "Survival") }
-    static var shellSurvivalCaption: String { shell("Shell.Home.SurvivalCaption", "+10 s per word") }
+    static var shellClassicText: String { shell("Shell.Home.ClassicSheetSubtitle", "Find as many words as you can before time runs out.") }
+    static var shellTapTime: String { shell("Shell.Home.TapTime", "Tap a time to start") }
+    static var shellMinutesUnit: String { shell("Shell.Home.MinutesUnit", "min") }
     static var shellZen: String { shell("Shell.Home.Zen", "Zen") }
     static var shellZenCaption: String { shell("Shell.Home.ZenCaption", "No timer, no rush") }
-    static var shellMultiWord: String { shell("Shell.Home.MultiWord", "Multi-word") }
-    static var shellMultiWordCaption: String { shell("Shell.Home.MultiWordCaption", "3 words, one grid") }
-    static func shellFreeWords(answered: Int, total: Int) -> String { shell("Shell.Home.FreeWords", "%1$d / %2$d free words", answered, total) }
-    static func shellUnlockWords(_ count: String) -> String { shell("Shell.Home.UnlockWords", "Unlock %@+ →", count) }
-    static var shellClassicSheetSubtitle: String { shell("Shell.Home.ClassicSheetSubtitle", "Find as many words as you can before time runs out.") }
     static func shellMinutesShort(_ minutes: Int) -> String { shell("Shell.MinutesShort", "%d min", minutes) }
-    static func shellBest(_ score: Int) -> String { shell("Shell.Best", "Best %d", score) }
     static var shellDailyScreenTitle: String { shell("Shell.Daily.Title", "Daily") }
     static var shellWordsTitle: String { shell("Shell.Words.Title", "My words") }
     static var shellWordsComingTitle: String { shell("Shell.Words.ComingTitle", "Your word collection is coming") }

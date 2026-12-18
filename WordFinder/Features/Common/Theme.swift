@@ -17,6 +17,8 @@ enum Ink {
     static let surfaceRaised = Color(hex: 0x1F2D3F)
     /// Hero card on Home (Daily challenge).
     static let surfaceHero = Color(hex: 0x1A2738)
+    /// Neutral fills on top of a Home card: preview-board tiles, the Daily "Play" pill.
+    static let surfaceTile = Color(hex: 0x24354A)
     /// Locked (Premium) category tile.
     static let surfaceLocked = Color(hex: 0x141E2A)
     /// Tab bar background.
@@ -31,6 +33,8 @@ enum Ink {
     static let borderStrong = Color(hex: 0x3A4B62)
     /// Bottom inner shadow under an idle letter tile.
     static let tileShadow = Color(hex: 0x16212F)
+    /// Unsolved dashes of the compact Daily row on Home.
+    static let dash = Color(hex: 0x3A4E69)
     /// Dim layer behind a bottom sheet: rgba(5, 9, 14, 0.55).
     static let scrim = Color(hex: 0x05090E).opacity(0.55)
 
@@ -148,7 +152,7 @@ enum Ink {
         static let iconButton: CGFloat = 44
         static let button: CGFloat = 52
         static let buttonLarge: CGFloat = 56
-        static let tabBarHeight: CGFloat = 84
+        static let tabBarHeight: CGFloat = 83
         static let tile: CGFloat = 60
         static let slotWidth: CGFloat = 34
         static let slotHeight: CGFloat = 44
