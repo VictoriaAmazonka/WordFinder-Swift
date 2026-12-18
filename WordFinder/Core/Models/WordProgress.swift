@@ -1,6 +1,6 @@
 import Foundation
 
-/// One word on the My words list (Phase 9): a word the player found or missed, with its clue and translation.
+/// One word on the My words list (Phase 9): a word the player found or missed, with its clue.
 struct MyWord: Identifiable, Hashable, Sendable {
     enum Status: Hashable, Sendable {
         /// Solved; `hints` is the fewest hints on a solve (`nil`: found before 2.5, hints unknown).
@@ -9,12 +9,20 @@ struct MyWord: Identifiable, Hashable, Sendable {
         case missed
     }
 
-    let id: Int
+    /// Word ids repeat across languages, so the list is keyed by both.
+    struct ID: Hashable, Sendable {
+        let language: Language
+        let wordId: Int
+    }
+
+    let id: ID
     let word: String
     let clue: String
-    /// The word in the other language (`Translation` column), if the content has one.
-    let translation: String?
     let status: Status
+    /// When the word last ended a deal (seconds since 1970; 0: found before 2.5, no date).
+    let lastSeen: Int
+
+    var language: Language { id.language }
 
     var isMissed: Bool { status == .missed }
 
@@ -24,11 +32,11 @@ struct MyWord: Identifiable, Hashable, Sendable {
         return RoundWord.stars(forHints: hints)
     }
 
-    /// Matches the search field: the word, its clue or its translation (case and diacritics ignored).
+    /// Matches the search field: the word or its clue (case and diacritics ignored).
     func matches(_ query: String) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
-        return [word, clue, translation ?? ""].contains {
+        return [word, clue].contains {
             $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
     }
@@ -42,4 +50,8 @@ struct MyWordCounts: Hashable, Sendable {
     var noHints = 0
     /// Missed words waiting for review (that this player can be dealt).
     var toReview = 0
+
+    static func + (a: MyWordCounts, b: MyWordCounts) -> MyWordCounts {
+        MyWordCounts(found: a.found + b.found, noHints: a.noHints + b.noHints, toReview: a.toReview + b.toReview)
+    }
 }

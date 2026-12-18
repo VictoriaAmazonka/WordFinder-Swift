@@ -2,22 +2,28 @@ import SwiftUI
 import UIKit
 
 /// My words (Vocabulary.dc.html, Phase 9, learning mode): found / no hints / to review counts, the review
-/// card (missed words come back sooner), search and every word the player found or missed, with its clue,
-/// stars, translation (EN ↔ UA) and "Look it up" (the system dictionary).
+/// card (missed words come back sooner), search and every word the player found or missed in any language,
+/// with its clue, stars and "Look it up" (the system dictionary).
 struct WordsView: View {
     @Environment(AppModel.self) private var app
     @Environment(Router.self) private var router
 
-    /// The list's language (EN/UA in the header). Starts at the word language; switching it here only changes
-    /// the list, until a review starts in it.
-    @State private var language: Language?
     @State private var words: [MyWord] = []
-    @State private var counts = MyWordCounts()
+    @State private var counts: [Language: MyWordCounts] = [:]
     @State private var query = ""
     @State private var lookUp: LookUpTerm?
     @FocusState private var isSearchFocused: Bool
 
-    private var shownLanguage: Language { language ?? app.settings.language }
+    /// All languages together.
+    private var total: MyWordCounts { counts.values.reduce(MyWordCounts(), +) }
+
+    /// A review game deals one language: the word language, or another one when only that has missed words.
+    private var review: (language: Language, count: Int)? {
+        let current = app.settings.language
+        return ([current] + Language.allCases.filter { $0 != current })
+            .map { ($0, counts[$0]?.toReview ?? 0) }
+            .first { $0.1 > 0 }
+    }
 
     var body: some View {
         let filtered = words.filter { $0.matches(query) }
@@ -26,8 +32,8 @@ struct WordsView: View {
                 header
                 stats
                     .padding(.top, 16)
-                if counts.toReview > 0 {
-                    reviewCard
+                if let review {
+                    reviewCard(language: review.language, count: review.count)
                         .padding(.top, 12)
                         .wfTransition(.opacity)
                 }
@@ -45,8 +51,8 @@ struct WordsView: View {
                             .padding(.top, 24)
                     }
                     ForEach(filtered) { word in
-                        WordRow(word: word, otherCode: code(other(shownLanguage))) {
-                            app.analytics.track(.wordLookedUp(language: shownLanguage))
+                        WordRow(word: word) {
+                            app.analytics.track(.wordLookedUp(language: word.language))
                             lookUp = LookUpTerm(term: word.word.lowercased())
                         }
                         .padding(.top, 8)
@@ -62,8 +68,6 @@ struct WordsView: View {
         .wfAnimation(Motion.fade, value: counts)
         .onAppear(perform: refresh)
         .onChange(of: router.tab) { _, tab in if tab == .words { refresh() } }
-        .onChange(of: language) { refresh() }
-        .onChange(of: app.settings.language) { refresh() }
         .onChange(of: app.store.isPro) { refresh() }
         .onChange(of: app.sync.revision) { refresh() }
         .onChange(of: app.remoteContent.contentRevision) { refresh() }
@@ -76,33 +80,23 @@ struct WordsView: View {
     // MARK: - Sections
 
     private var header: some View {
-        HStack {
-            Text(L10n.shellWordsTitle)
-                .textStyle(.screenTitle)
-                .foregroundStyle(Ink.text)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            SegmentedPicker(options: Language.allCases,
-                            selection: Binding(get: { shownLanguage }, set: { value in
-                                language = value
-                            }),
-                            size: .compact,
-                            title: code)
-                .accessibilityLabel(L10n.wordsLanguage)
-        }
-        .frame(minHeight: 44)
+        Text(L10n.shellWordsTitle)
+            .textStyle(.screenTitle)
+            .foregroundStyle(Ink.text)
+            .accessibilityAddTraits(.isHeader)
+            .frame(minHeight: 44)
     }
 
     private var stats: some View {
         HStack(spacing: 8) {
-            StatTile(value: "\(counts.found)", caption: L10n.wordsFound, size: .compact)
-            StatTile(value: "\(counts.noHints)", caption: L10n.wordsNoHints, valueColor: Ink.success, size: .compact)
-            StatTile(value: "\(counts.toReview)", caption: L10n.wordsToReview, valueColor: Ink.emberSoft, size: .compact)
+            StatTile(value: "\(total.found)", caption: L10n.wordsFound, size: .compact)
+            StatTile(value: "\(total.noHints)", caption: L10n.wordsNoHints, valueColor: Ink.success, size: .compact)
+            StatTile(value: "\(total.toReview)", caption: L10n.wordsToReview, valueColor: Ink.emberSoft, size: .compact)
         }
     }
 
-    private var reviewCard: some View {
-        Button(action: startReview) {
+    private func reviewCard(language: Language, count: Int) -> some View {
+        Button { startReview(language: language, count: count) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.counterclockwise")
                     .font(.system(size: 20, weight: .bold))
@@ -110,7 +104,7 @@ struct WordsView: View {
                     .frame(width: 22, height: 22)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(L10n.wordsReviewMissed(counts.toReview))
+                    Text(L10n.wordsReviewMissed(count))
                         .textStyle(.calloutHeavy)
                         .foregroundStyle(Ink.text)
                     Text(L10n.wordsReviewNote)
@@ -190,36 +184,25 @@ struct WordsView: View {
 
     // MARK: - Actions
 
-    /// Starts a review game in the list's language (which becomes the word language, as on Me).
-    private func startReview() {
-        if shownLanguage != app.settings.language { app.settings.language = shownLanguage }
-        app.analytics.track(.reviewStarted(count: counts.toReview))
+    /// Starts a review game in `language` (which becomes the word language, as on Me).
+    private func startReview(language: Language, count: Int) {
+        if language != app.settings.language { app.settings.language = language }
+        app.analytics.track(.reviewStarted(count: count))
         router.startGame(.review)
     }
 
     private func refresh() {
         guard let repository = app.repository else { return }
-        words = repository.myWords(language: shownLanguage)
-        counts = repository.myWordCounts(language: shownLanguage, includePro: app.store.isPro)
-    }
-
-    // MARK: - Helpers
-
-    private func other(_ language: Language) -> Language {
-        language == .english ? .ukrainian : .english
-    }
-
-    private func code(_ language: Language) -> String {
-        language == .english ? L10n.wordsCodeEnglish : L10n.wordsCodeUkrainian
+        words = repository.myWords()
+        counts = Dictionary(uniqueKeysWithValues: Language.allCases.map {
+            ($0, repository.myWordCounts(language: $0, includePro: app.store.isPro))
+        })
     }
 }
 
-/// One word on My words: the word and its stars (or "Missed"), the clue, and for found words the
-/// translation and "Look it up".
+/// One word on My words: the word and its stars (or "Missed"), the clue, and for found words "Look it up".
 private struct WordRow: View {
     let word: MyWord
-    /// Code of the translation's language ("UA" on the English list).
-    let otherCode: String
     let onLookUp: () -> Void
 
     var body: some View {
@@ -240,13 +223,6 @@ private struct WordRow: View {
                 .padding(.top, 4)
             if !word.isMissed {
                 HStack(spacing: 8) {
-                    if let translation = word.translation {
-                        Text(L10n.wordsTranslation(code: otherCode, translation))
-                            .textStyle(.calloutStrong)
-                            .foregroundStyle(Ink.teal)
-                            .lineLimit(1)
-                            .accessibilityLabel(L10n.wordsTranslationLabel(translation))
-                    }
                     Spacer(minLength: 8)
                     Button(action: onLookUp) {
                         Text(L10n.wordsLookUp)

@@ -114,12 +114,17 @@ final class GameRepository: GameDataSource {
             """, values + excluded.map { .int($0) }).first
     }
 
+    /// The My words list: the words of every language together, most recent first.
+    func myWords() -> [MyWord] {
+        Language.allCases.flatMap { myWords(language: $0) }.sorted { $0.lastSeen > $1.lastSeen }
+    }
+
     /// The My words list of `language`: live words found or missed, most recent first (words found before
     /// 2.5 have no date and come last).
     func myWords(language: Language) -> [MyWord] {
         let table = "GameWords\(language.tableSuffix)"
         let sql = """
-            SELECT w.Id, w.Word, w.Description, w.Translation, p.BestHints,
+            SELECT w.Id, w.Word, w.Description, p.BestHints,
                    COALESCE(p.IsMissed, 0) = 1 AND w.IsAnswered = 0, COALESCE(p.LastSeen, 0)
             FROM \(table) AS w LEFT JOIN \(progressTable(language)) AS p ON p.WordId = w.Id
             WHERE w.IsRetired = 0 AND (w.IsAnswered = 1 OR p.BestHints IS NOT NULL
@@ -128,10 +133,8 @@ final class GameRepository: GameDataSource {
             """
         do {
             return try db.query(sql) { row in
-                let translation = row.string(3).trimmingCharacters(in: .whitespacesAndNewlines)
-                return MyWord(id: row.int(0), word: row.string(1), clue: row.string(2),
-                              translation: translation.isEmpty ? nil : translation,
-                              status: row.bool(5) ? .missed : .found(hints: row.optionalInt(4)))
+                MyWord(id: .init(language: language, wordId: row.int(0)), word: row.string(1), clue: row.string(2),
+                       status: row.bool(4) ? .missed : .found(hints: row.optionalInt(3)), lastSeen: row.int(5))
             }
         } catch {
             log.error("My words query failed: \(String(describing: error), privacy: .public)")

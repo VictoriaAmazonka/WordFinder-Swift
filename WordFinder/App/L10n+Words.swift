@@ -50,20 +50,12 @@ extension L10n {
         }
     }
     static var wordsLookUp: String { words("Words.LookUp", "Look it up") }
-    /// "UA · лінгвіст": the other language's short code and the translation.
-    static func wordsTranslation(code: String, _ word: String) -> String {
-        words("Words.Translation", "%1$@ · %2$@", code, word)
-    }
-    static func wordsTranslationLabel(_ word: String) -> String { words("Words.TranslationLabel", "Translation: %@", word) }
-    static var wordsLanguage: String { words("Words.Language", "Word language") }
-    static var wordsCodeEnglish: String { words("Words.Code.En", "EN") }
-    static var wordsCodeUkrainian: String { words("Words.Code.Uk", "UA") }
 
     // MARK: Empty states
 
     static var wordsEmptyTitle: String { words("Words.Empty.Title", "No words yet") }
     static var wordsEmptyText: String {
-        words("Words.Empty.Text", "Words you find or miss show up here, with their clues and translations.")
+        words("Words.Empty.Text", "Words you find or miss show up here, with their clues.")
     }
     static var wordsEmptyPlay: String { words("Words.Empty.Play", "Play a game") }
     static func wordsNoMatches(_ query: String) -> String { words("Words.NoMatches", "No words match “%@”", query) }

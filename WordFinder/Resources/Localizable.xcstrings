@@ -6525,40 +6525,6 @@
         }
       }
     },
-    "Words.Code.En" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EN"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "EN"
-          }
-        }
-      }
-    },
-    "Words.Code.Uk" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "UA"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "UA"
-          }
-        }
-      }
-    },
     "Words.Empty.Play" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6582,13 +6548,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Words you find or miss show up here, with their clues and translations."
+            "value" : "Words you find or miss show up here, with their clues."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Тут з’являться слова, які ви знайшли чи пропустили, з підказками й перекладами."
+            "value" : "Тут з’являться слова, які ви знайшли чи пропустили, з підказками."
           }
         }
       }
@@ -6691,23 +6657,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%d підказка"
-          }
-        }
-      }
-    },
-    "Words.Language" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Word language"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Мова слів"
           }
         }
       }
@@ -6946,40 +6895,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "повторити"
-          }
-        }
-      }
-    },
-    "Words.Translation" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ · %2$@"
-          }
-        }
-      }
-    },
-    "Words.TranslationLabel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Translation: %@"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переклад: %@"
           }
         }
       }

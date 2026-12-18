@@ -99,16 +99,30 @@ struct WordProgressTests {
 
         let counts = device.repository.myWordCounts(language: .english, includePro: false)
         #expect(counts == MyWordCounts(found: 3, noHints: 1, toReview: 1))
-        let list = Dictionary(uniqueKeysWithValues: device.repository.myWords(language: .english).map { ($0.id, $0) })
+        let list = Dictionary(uniqueKeysWithValues: device.repository.myWords(language: .english).map { ($0.id.wordId, $0) })
         #expect(list[ids[0]]?.stars == 3)
         #expect(list[ids[1]]?.status == .found(hints: 1))
         #expect(list[ids[2]]?.isMissed == true)
         #expect(list[ids[3]]?.stars == 1)
-        #expect(list[ids[0]]?.translation?.isEmpty == false)
         #expect(list[ids[0]]?.matches(list[ids[0]]!.word.uppercased()) == true)
         #expect(list[ids[0]]?.matches("zzzz-no-such") == false)
         // Ukrainian history is separate.
         #expect(device.repository.myWords(language: .ukrainian).isEmpty)
+    }
+
+    @Test func myWordsMixesLanguagesByDate() throws {
+        let device = try Device(bundled: bundled)
+        let ids = try liveIds(device, 2)
+        // The same id exists in both languages and must give two separate rows.
+        for (id, language, time) in [(ids[0], Language.english, 100.0), (ids[0], .ukrainian, 200), (ids[1], .english, 300)] {
+            device.repository.recordOutcome(wordId: id, solved: true, hintsUsed: 0, language: language,
+                                            now: Date(timeIntervalSince1970: time))
+        }
+        #expect(device.repository.myWords().map(\.id) == [
+            .init(language: .english, wordId: ids[1]),
+            .init(language: .ukrainian, wordId: ids[0]),
+            .init(language: .english, wordId: ids[0])
+        ])
     }
 
     // MARK: - Review dealing

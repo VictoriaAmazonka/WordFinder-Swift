@@ -11,7 +11,7 @@ In English and Ukrainian.
 - Timed, freeplay and review modes on 4×4, 5×5 and 6×6 grids, three difficulty levels, hints
 - Daily Challenge with the same five words for everyone, streaks and a share card
 - Global rating by game length and language
-- My words: history, missed words, translations and dictionary lookup
+- My words: history in every language, missed words and dictionary lookup
 - iCloud sync of progress and scores
 - One-time Premium purchase, no subscriptions; free players see optional rewarded and occasional between-game ads
 
