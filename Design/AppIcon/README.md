@@ -8,6 +8,7 @@ Source for the app icon candidates. Nothing here is shipped; the chosen PNGs are
 ```bash
 swift Design/AppIcon/make_icon.swift            # writes Design/AppIcon/candidates/
 swift Design/AppIcon/make_icon.swift /some/dir  # or another folder
+swift Design/AppIcon/make_icon.swift Design/AppIcon/candidates all   # also rewrite the first set (A, B, C)
 ```
 
 Pure CoreGraphics/CoreText/ImageIO, no extra tools. The Unbounded (tiles, weight 800) and Manrope
@@ -21,11 +22,15 @@ Pure CoreGraphics/CoreText/ImageIO, no extra tools. The Unbounded (tiles, weight
 | `A-*.{png,svg}` | 3×3 grid crop: ember path A→M→O (O is the current, lighter tile), teal dashed hint tile X. Letters exist in Latin and Cyrillic. |
 | `B-*.{png,svg}` | 2×2 big tiles: ember path W→F→O, teal dashed "?" hint tile. |
 | `C-*.{png,svg}` | One hero ember "W" tile on a faint grid, ember path line with nodes arriving at it, teal dashed hint ring. |
+| `D-*.{png,svg}` | Plain set: one big "W" on full-bleed ember (ember letter in dark mode). |
+| `E-*.{png,svg}` | Plain set: "W" as one connected path, light dot on the current letter. |
+| `F-*.{png,svg}` | Plain set: letterless 3×3 grid, the found word as one solid shape. |
+| `comparison.png` | The previous icon (B) next to D, E, F: default, dark, tinted and small sizes. |
 | `<X>-light.png` | Default icon: 1024×1024, opaque, square (iOS applies the mask). |
 | `<X>-dark.png` | iOS 18+ dark appearance: same art on a transparent background (the system draws the dark backdrop). |
 | `<X>-tinted.png` | iOS 18+ tinted appearance: grayscale (luminance only) on black, opaque. |
 | `<X>-*.svg` | Vector source of the same art; letters are converted to outlines, so no font is needed. |
-| `preview.png` | Each candidate squircle-masked at 1024, 180 and 60 px, dark and tinted (orange tint simulated), and on a wallpaper. |
+| `preview.png` | A, B, C: each candidate squircle-masked at 1024, 180 and 60 px, dark and tinted (orange tint simulated), and on a wallpaper. |
 
 ## Installing the chosen candidate
 
@@ -67,5 +72,5 @@ Liquid Glass layers on iOS 26+. The SVGs here can be imported into Icon Composer
 (ground, tiles, letters, path) if we move to a `.icon` later; the `.appiconset` above keeps working.
 
 ## Chosen
-Candidate **B** (2×2 tiles: ember path W→F→O, teal dashed "?" hint tile), picked in Phase 2.
-Installed as `AppIcon.png` / `AppIcon-dark.png` / `AppIcon-tinted.png` from `candidates/B-{light,dark,tinted}.png`.
+Candidate **D** (one big "W" on full-bleed ember), from the plain set. It replaced **B** (2×2 tiles, picked in Phase 2).
+Installed as `AppIcon.png` / `AppIcon-dark.png` / `AppIcon-tinted.png` from `candidates/D-{light,dark,tinted}.png`.

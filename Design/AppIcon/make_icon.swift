@@ -4,10 +4,10 @@
 //   swift Design/AppIcon/make_icon.swift [outputDir]
 // Default outputDir: Design/AppIcon/candidates
 //
-// Writes, for each candidate A, B, C:
+// Writes, for each candidate D, E, F (and A, B, C when the second argument is "all"):
 //   <X>-light.png, <X>-dark.png, <X>-tinted.png  (1024x1024)
 //   <X>-light.svg, <X>-dark.svg, <X>-tinted.svg  (glyphs converted to outlines, no font needed)
-// plus preview.png (squircle-masked, at 1024 / 180 / 60 px, with dark and tinted variants).
+// plus comparison.png (the previous icon, B, next to D, E, F) and, with "all", preview.png (squircle-masked, at 1024 / 180 / 60 px, with dark and tinted variants).
 //
 // Only CoreGraphics / CoreText / ImageIO; the Unbounded and Manrope variable fonts are
 // loaded from WordFinder/Resources/Fonts.
@@ -85,7 +85,7 @@ struct RGBA { var r, g, b, a: CGFloat
 enum Variant: String, CaseIterable { case light, dark, tinted }
 
 /// Semantic roles -> colors, per appearance.
-enum Role { case ground, tile, tileLip, tileText, ember, emberHot, emberLip, emberText, teal, tealBg, grid }
+enum Role { case ground, tile, tileLip, tileText, ember, emberHot, emberLip, emberText, teal, tealBg, grid, field, fieldText }
 
 func color(_ role: Role, _ v: Variant) -> RGBA? {
     switch v {
@@ -102,6 +102,9 @@ func color(_ role: Role, _ v: Variant) -> RGBA? {
         case .teal: return RGBA(0x5CC6D6)
         case .tealBg: return RGBA(0x14303A)
         case .grid: return RGBA(0x172231)
+        // Full-bleed ember icon (D): in dark mode the ground goes away and the letter turns ember.
+        case .field: return v == .light ? RGBA(0xFF8F5E) : nil
+        case .fieldText: return v == .light ? RGBA(0x0E1621) : RGBA(0xFF8F5E)
         }
     case .tinted: // luminance only; the system multiplies in the user's tint
         switch role {
@@ -116,6 +119,8 @@ func color(_ role: Role, _ v: Variant) -> RGBA? {
         case .teal: return RGBA(gray: 0.62)
         case .tealBg: return RGBA(gray: 0.16)
         case .grid: return RGBA(gray: 0.10)
+        case .field: return RGBA(gray: 0)
+        case .fieldText: return RGBA(gray: 1.0)
         }
     }
 }
@@ -261,6 +266,46 @@ func candidateC() -> Candidate {
     items += tile(hero, face: .ember, lip: .emberLip, radius: hero.width * 16 / 60)
     items.append(Item(path: centeredText("W", font: unbounded(250, 800), center: CGPoint(x: hero.midX, y: hero.midY - hero.height * 0.025)), fill: .emberText))
     return Candidate(id: "C", note: "single hero ember W tile, path line with nodes arriving from the grid, teal dashed hint ring", items: items)
+}
+
+// MARK: - Plain set (D, E, F): flat, one idea each, readable at 29 pt
+
+func fullBleed(_ role: Role) -> Item { Item(path: CGPath(rect: CGRect(x: 0, y: 0, width: S, height: S), transform: nil), fill: role) }
+
+/// D: one big "W" on full-bleed ember. Nothing else.
+func candidateD() -> Candidate {
+    let w = centeredText("W", font: unbounded(560, 800), center: CGPoint(x: S / 2, y: S / 2))
+    return Candidate(id: "D", note: "Big letter", items: [fullBleed(.field), Item(path: w, fill: .fieldText)])
+}
+
+/// E: "W" drawn as one connected path, like a swipe across the grid; the light dot is the current letter.
+func candidateE() -> Candidate {
+    let top: CGFloat = 310, bottom: CGFloat = 714, mid: CGFloat = 430
+    let pts = [CGPoint(x: 200, y: top), CGPoint(x: 352, y: bottom), CGPoint(x: 512, y: mid), CGPoint(x: 672, y: bottom), CGPoint(x: 824, y: top)]
+    let end = pts[4], d: CGFloat = 212
+    return Candidate(id: "E", note: "One path", items: [
+        fullBleed(.ground),
+        Item(path: polyline(pts), stroke: .ember, lineWidth: 146),
+        Item(path: CGPath(ellipseIn: CGRect(x: end.x - d / 2, y: end.y - d / 2, width: d, height: d), transform: nil), fill: .tileText),
+    ])
+}
+
+/// F: letterless 3x3 grid, the found word as one solid connected shape.
+func candidateF() -> Candidate {
+    let t: CGFloat = 232, gap: CGFloat = 30, step = t + gap, radius = t * 16 / 60
+    func center(_ r: Int, _ c: Int) -> CGPoint { CGPoint(x: S / 2 + CGFloat(c - 1) * step, y: S / 2 + CGFloat(r - 1) * step) }
+    // Rising staircase. Avoid S/Z bends here: they look like part of a swastika.
+    let path = [(2, 0), (1, 0), (1, 1), (0, 1), (0, 2)]
+    var items = [fullBleed(.ground)]
+    for r in 0..<3 { for c in 0..<3 where !path.contains(where: { $0 == (r, c) }) {
+        let p = center(r, c)
+        items.append(Item(path: rrect(CGRect(x: p.x - t / 2, y: p.y - t / 2, width: t, height: t), radius), fill: .tile))
+    }}
+    // A sharp band, grown by `radius` with round joins, has the same corners as the tiles.
+    let band = polyline(path.map { center($0.0, $0.1) })
+        .copy(strokingWithWidth: t - 2 * radius, lineCap: .square, lineJoin: .miter, miterLimit: 10)
+    items.append(Item(path: band, fill: .ember, stroke: .ember, lineWidth: 2 * radius))
+    return Candidate(id: "F", note: "Found word", items: items)
 }
 
 // MARK: - Rendering
@@ -410,17 +455,57 @@ func preview(_ cands: [Candidate], images: [String: [Variant: CGImage]]) -> CGIm
     return ctx.makeImage()!
 }
 
+/// Compact comparison: one row per candidate, at real Home Screen / Settings sizes.
+func comparison(_ rows: [(String, [Variant: CGImage])]) -> CGImage {
+    let title = loadFont("Manrope-Variable.ttf", weight: 700, size: 34)
+    let small = loadFont("Manrope-Variable.ttf", weight: 600, size: 22)
+    let rowH: CGFloat = 400, top: CGFloat = 90
+    let ctx = makeContext(1600, Int(top + rowH * CGFloat(rows.count)))
+    ctx.setFillColor(RGBA(0xE9EDF2).cg); ctx.fill(CGRect(x: 0, y: 0, width: 1600, height: 4000))
+    func text(_ s: String, _ f: CTFont, _ x: CGFloat, _ y: CGFloat) {
+        var t = CGAffineTransform(translationX: x, y: y)
+        ctx.addPath(textPath(s, font: f).copy(using: &t)!); ctx.setFillColor(RGBA(0x0E1621).cg); ctx.fillPath()
+    }
+    func put(_ img: CGImage, _ x: CGFloat, _ cy: CGFloat, _ d: CGFloat, backdrop: RGBA? = nil, tint: RGBA? = nil) {
+        let r = CGRect(x: x, y: cy - d / 2, width: d, height: d)
+        ctx.saveGState(); ctx.addPath(squircle(r)); ctx.clip()
+        if let backdrop { ctx.setFillColor(backdrop.cg); ctx.fill(r) }
+        ctx.translateBy(x: 0, y: r.minY + r.maxY); ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(img, in: r)
+        if let tint { ctx.setBlendMode(.multiply); ctx.setFillColor(tint.cg); ctx.fill(r) }
+        ctx.restoreGState()
+    }
+    for (s, x) in [("Default", 300), ("Dark", 680), ("Tinted", 910), ("120 px", 1140), ("80 px", 1310), ("40 px", 1450)] as [(String, CGFloat)] {
+        text(s, small, x, 56)
+    }
+    for (i, row) in rows.enumerated() {
+        let cy = top + rowH * (CGFloat(i) + 0.5)
+        text(row.0, title, 40, cy + 12)
+        put(row.1[.light]!, 300, cy, 340)
+        put(row.1[.dark]!, 680, cy, 190, backdrop: RGBA(0x1C1C1E))
+        put(row.1[.tinted]!, 910, cy, 190, tint: RGBA(0x7FB2FF))
+        put(row.1[.light]!, 1140, cy, 120); put(row.1[.light]!, 1310, cy, 80); put(row.1[.light]!, 1450, cy, 40)
+    }
+    return ctx.makeImage()!
+}
+
 // MARK: - Main
 
-let candidates = [candidateA(), candidateB(), candidateC()]
+// The first set (A, B, C) is kept as it was; pass "all" as the second argument to rewrite it too.
+let firstSet = [candidateA(), candidateB(), candidateC()]
+let plainSet = [candidateD(), candidateE(), candidateF()]
+let writeAll = CommandLine.arguments.count > 2 && CommandLine.arguments[2] == "all"
 var images: [String: [Variant: CGImage]] = [:]
-for c in candidates {
+for c in firstSet + plainSet {
+    for v in Variant.allCases { images[c.id, default: [:]][v] = render(c, v) }
+}
+for c in writeAll ? firstSet + plainSet : plainSet {
     for v in Variant.allCases {
-        let img = render(c, v)
-        images[c.id, default: [:]][v] = img
-        writePNG(img, outDir.appendingPathComponent("\(c.id)-\(v.rawValue).png"))
+        writePNG(images[c.id]![v]!, outDir.appendingPathComponent("\(c.id)-\(v.rawValue).png"))
         try! svg(c, v).write(to: outDir.appendingPathComponent("\(c.id)-\(v.rawValue).svg"), atomically: true, encoding: .utf8)
     }
 }
-writePNG(preview(candidates, images: images), outDir.appendingPathComponent("preview.png"))
-print("Wrote \(candidates.count * 6 + 1) files to \(outDir.path)")
+if writeAll { writePNG(preview(firstSet, images: images), outDir.appendingPathComponent("preview.png")) }
+let rows = [("B: Previous", images["B"]!)] + plainSet.map { ("\($0.id): \($0.note)", images[$0.id]!) }
+writePNG(comparison(rows), outDir.appendingPathComponent("comparison.png"))
+print("Wrote icons to \(outDir.path)")
