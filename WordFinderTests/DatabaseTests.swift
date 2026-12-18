@@ -179,7 +179,7 @@ struct DatabaseTests {
             "SELECT MIN(Id) FROM GameWords WHERE CategoryId = 24 AND Complexity = 1 AND IsRetired = 0"))
         try db.execute("UPDATE GameWords SET IsRetired = 1 WHERE Id = ?", [.int(retired)])
 
-        let filter = WordFilter(includePro: true, categoryId: 24, complexity: .medium, maxLength: 7)
+        let filter = WordFilter(includePro: true, categoryIds: [24], complexity: .medium, maxLength: 7)
         let expected = repo.countWords(filter)
         #expect(expected == (try db.scalarInt("""
             SELECT COUNT(*) FROM GameWords WHERE IsRetired = 0 AND CategoryId = 24 AND Complexity = 1
@@ -195,8 +195,19 @@ struct DatabaseTests {
         }
         #expect(dealt.count == expected)
 
+        // Several categories: every word of each, and nothing else.
+        let mix = WordFilter(includePro: true, categoryIds: [5, 18], complexity: nil, maxLength: 25)
+        let single = [5, 18].map { repo.countWords(WordFilter(includePro: true, categoryIds: [$0], maxLength: 25)) }
+        #expect(repo.countWords(mix) == single[0] + single[1])
+        var mixed: Set<Int> = []
+        for _ in 0..<60 {
+            guard let word = repo.randomUnplayedWord(mix), let category = word.categoryId else { break }
+            mixed.insert(category)
+        }
+        #expect(mixed == [5, 18])
+
         // Free players: free words only.
-        let free = WordFilter(includePro: false, categoryId: 18, complexity: nil, maxLength: 25)
+        let free = WordFilter(includePro: false, categoryIds: [18], complexity: nil, maxLength: 25)
         #expect(repo.countWords(free) == (try db.scalarInt(
             "SELECT COUNT(*) FROM GameWords WHERE IsRetired = 0 AND IsPro = 0 AND CategoryId = 18")))
         while let word = repo.randomUnplayedWord(free) {
@@ -215,9 +226,9 @@ struct DatabaseTests {
     @Test func engineFallsBackWhenTheChosenWordsRunOut() throws {
         let db = try open().database
         let repo = GameRepository(database: db) { .english }
-        let setup = GameSetup(categoryId: 5, difficulty: .medium, grid: .regular)
+        let setup = GameSetup(categoryIds: [5], difficulty: .medium, grid: .regular)
         let exact = repo.countWords(WordFilter(setup: setup, includePro: false))
-        let category = repo.countWords(WordFilter(includePro: false, categoryId: 5, complexity: nil, maxLength: 25))
+        let category = repo.countWords(WordFilter(includePro: false, categoryIds: [5], complexity: nil, maxLength: 25))
         #expect(exact > 0 && category > exact)
         let engine = GameEngine(data: repo,
                                 hints: HintPolicy(defaults: UserDefaults(suiteName: "db-\(UUID().uuidString)")!,

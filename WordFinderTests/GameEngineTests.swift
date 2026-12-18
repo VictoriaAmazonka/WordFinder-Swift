@@ -20,7 +20,7 @@ final class FakeData: GameDataSource {
     static func matches(_ word: GameWord, _ filter: WordFilter) -> Bool {
         (filter.includePro || !word.isPro)
             && word.word.count <= filter.maxLength
-            && (filter.categoryId == nil || word.categoryId == filter.categoryId)
+            && (filter.categoryIds.isEmpty || word.categoryId.map(filter.categoryIds.contains) == true)
             && (filter.complexity == nil || word.complexity == filter.complexity)
     }
     func randomWords(count: Int) -> [GameWord] { Array(words.prefix(count)) }

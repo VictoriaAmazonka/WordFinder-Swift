@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Daily tab (Daily mockup): title and countdown; today's challenge, or once played the light share card with
+/// Daily tab (Daily mockup): title and countdown; today's challenge, or once played the result card with
 /// "Share result" and today's rating; "This week" with the streak dots (a finished day fills with a ring burst);
 /// the archive (yesterday free, earlier puzzles Premium). Motion: `Motion+Daily`.
 struct DailyView: View {
@@ -27,7 +27,7 @@ struct DailyView: View {
                 header
                 if let result {
                     let summary = DailySummary(result: result, streak: daily.streak, date: daily.date(of: today))
-                    DailyShareCard(summary: summary, blocksShown: blocksShown)
+                    DailyResultCard(summary: summary, barsShown: blocksShown)
                         .padding(.top, 14)
                     shareButton(summary)
                         .padding(.top, 12)
@@ -94,19 +94,14 @@ struct DailyView: View {
 
     private func todayCard(_ today: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.dailyOverline(today))
-                .textStyle(.overline)
-                .foregroundStyle(Ink.emberSoft)
-            Text(L10n.dailyToday)
-                .textStyle(.hero)
-                .foregroundStyle(Ink.text)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
+            DailyPanelTitle(number: today)
+                .padding(.bottom, 6)
             Text(L10n.dailyTodayText(penalty: 5))
-                .textStyle(.callout)
+                .textStyle(.calloutRegular)
                 .foregroundStyle(Ink.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            SegmentedProgress(total: DailyPicker.wordsPerDay, completed: 0)
+            SegmentedProgress(total: DailyPicker.wordsPerDay, completed: 0, track: Ink.dash,
+                              segmentWidth: 18, height: 5, spacing: 4)
                 .padding(.vertical, 16)
                 .accessibilityHidden(true)
             Button {
@@ -127,9 +122,9 @@ struct DailyView: View {
                     .padding(.top, 8)
             }
         }
-        .padding(20)
+        .padding(CardStyle.dailyPanel.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground(.hero)
+        .cardBackground(.dailyPanel)
     }
 
     // MARK: - Played: share and rating
@@ -147,7 +142,7 @@ struct DailyView: View {
                 }
             }
         }
-        .buttonStyle(.primary(systemImage: "square.and.arrow.up"))
+        .buttonStyle(SecondaryButtonStyle(systemImage: "square.and.arrow.up"))
         .simultaneousGesture(TapGesture().onEnded {
             app.analytics.track(.dailyShared(number: summary.result.number))
         })

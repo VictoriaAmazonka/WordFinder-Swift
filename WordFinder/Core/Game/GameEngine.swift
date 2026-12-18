@@ -143,7 +143,7 @@ final class GameEngine {
         self.timer = timer
         self.isPro = isPro
         // Daily boards are always the standard 5×5, whatever the Quick play setup.
-        self.setup = daily == nil ? setup : GameSetup(categoryId: nil, difficulty: .medium, grid: DailyPicker.grid)
+        self.setup = daily == nil ? setup : GameSetup(categoryIds: [], difficulty: .medium, grid: DailyPicker.grid)
         self.daily = daily
         self.makeBoard = makeBoard ?? { target, noise, language, size in
             WordFitter.makeBoard(target: target, noise: noise, language: language, gridSize: size,
@@ -429,7 +429,7 @@ final class GameEngine {
         }
         wordsSinceReview += 1
         if wordsSinceReview >= Self.reviewEvery {
-            // The chosen category stays (any difficulty in it); without one, any missed word that fits.
+            // The chosen categories stay (any difficulty in them); without any, any missed word that fits.
             for filter in wordFilter.fallbacks.prefix(2) {
                 if let word = data.randomMissedWord(filter, excluding: dealtIds) {
                     wordsSinceReview = 0

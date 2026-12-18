@@ -104,7 +104,7 @@ extension View {
         modifier(FlameFlickerModifier(isActive: isActive))
     }
 
-    /// Share card block `index` popping in (staggered).
+    /// Result bar `index` popping in (staggered).
     func dailyBlockAppear(_ isShown: Bool, index: Int) -> some View {
         modifier(DailyBlockAppear(isShown: isShown, index: index))
     }

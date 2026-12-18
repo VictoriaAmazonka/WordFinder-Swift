@@ -38,8 +38,10 @@ final class AppSettings {
 
     /// Phase 5 keys (new in 2.2; stored values, never rename them).
     enum SetupKey {
-        /// Category id; absent = all words.
+        /// The category id when exactly one is chosen (the only form before several could be picked).
         static let category = "GameSetup.Category"
+        /// Category ids when two or more are chosen. Neither key = all words.
+        static let categories = "GameSetup.Categories"
         /// `Complexity` raw value.
         static let difficulty = "GameSetup.Difficulty"
         /// Grid side: 4, 5 or 6.
@@ -59,10 +61,13 @@ final class AppSettings {
     /// again, e.g. after a refund: use `SetupLocks.effective(_:)` before playing).
     var gameSetup: GameSetup {
         didSet {
-            if let categoryId = gameSetup.categoryId {
-                defaults.set(categoryId, forKey: SetupKey.category)
-            } else {
-                defaults.removeObject(forKey: SetupKey.category)
+            let ids = gameSetup.categoryIds.sorted()
+            defaults.removeObject(forKey: SetupKey.category)
+            defaults.removeObject(forKey: SetupKey.categories)
+            if ids.count == 1 {
+                defaults.set(ids[0], forKey: SetupKey.category)
+            } else if ids.count > 1 {
+                defaults.set(ids, forKey: SetupKey.categories)
             }
             defaults.set(gameSetup.difficulty.rawValue, forKey: SetupKey.difficulty)
             defaults.set(gameSetup.grid.rawValue, forKey: SetupKey.grid)
@@ -90,8 +95,10 @@ final class AppSettings {
 
     static func storedSetup(defaults: UserDefaults) -> GameSetup {
         let standard = GameSetup.standard
+        let categoryIds = defaults.object(forKey: SetupKey.categories) as? [Int]
+            ?? (defaults.object(forKey: SetupKey.category) as? Int).map { [$0] } ?? []
         return GameSetup(
-            categoryId: defaults.object(forKey: SetupKey.category) as? Int,
+            categoryIds: Set(categoryIds),
             difficulty: (defaults.object(forKey: SetupKey.difficulty) as? Int).flatMap(Complexity.init(rawValue:))
                 ?? standard.difficulty,
             grid: (defaults.object(forKey: SetupKey.grid) as? Int).flatMap(GridSize.init(rawValue:)) ?? standard.grid)

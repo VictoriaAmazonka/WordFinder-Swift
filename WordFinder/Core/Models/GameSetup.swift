@@ -20,13 +20,13 @@ extension Complexity: CaseIterable {
 
 /// What the player chose on the Categories & difficulty screen. Applies to every Quick play game.
 struct GameSetup: Equatable, Hashable, Sendable {
-    /// `nil` = all words (every category mixed).
-    var categoryId: Int?
+    /// The chosen categories, mixed. Empty = all words (every category).
+    var categoryIds: Set<Int>
     var difficulty: Complexity
     var grid: GridSize
 
     /// New players (and players whose choice is locked again) start here.
-    static let standard = GameSetup(categoryId: nil, difficulty: .medium, grid: .regular)
+    static let standard = GameSetup(categoryIds: [], difficulty: .medium, grid: .regular)
 }
 
 /// Which setup options are Premium. One Premium purchase unlocks all of them.
@@ -60,7 +60,7 @@ struct SetupLocks: Sendable {
         var result = setup
         if isLocked(setup.difficulty) { result.difficulty = GameSetup.standard.difficulty }
         if isLocked(setup.grid) { result.grid = GameSetup.standard.grid }
-        if isLocked(categoryId: setup.categoryId) { result.categoryId = nil }
+        result.categoryIds = setup.categoryIds.filter { !isLocked(categoryId: $0) }
         return result
     }
 }
@@ -68,33 +68,34 @@ struct SetupLocks: Sendable {
 /// Which words may be dealt. Retired words never are (the repository always excludes them).
 struct WordFilter: Equatable, Hashable, Sendable {
     var includePro: Bool
-    var categoryId: Int? = nil
+    /// Empty = every category.
+    var categoryIds: Set<Int> = []
     var complexity: Complexity? = nil
     /// Longest word that fits the board.
     var maxLength: Int = GridSize.regular.maxWordLength
 
-    init(includePro: Bool, categoryId: Int? = nil, complexity: Complexity? = nil,
+    init(includePro: Bool, categoryIds: Set<Int> = [], complexity: Complexity? = nil,
          maxLength: Int = GridSize.regular.maxWordLength) {
         self.includePro = includePro
-        self.categoryId = categoryId
+        self.categoryIds = categoryIds
         self.complexity = complexity
         self.maxLength = maxLength
     }
 
     init(setup: GameSetup, includePro: Bool) {
-        self.init(includePro: includePro, categoryId: setup.categoryId, complexity: setup.difficulty,
+        self.init(includePro: includePro, categoryIds: setup.categoryIds, complexity: setup.difficulty,
                   maxLength: setup.grid.maxWordLength)
     }
 
     /// The order in which the filter widens when its words run out: the exact choice, then any
-    /// difficulty in the chosen category (the category is the stronger choice), then the chosen
+    /// difficulty in the chosen categories (the category is the stronger choice), then the chosen
     /// difficulty in every category, then every word that fits the board. Premium access and the
     /// board size never widen.
     var fallbacks: [WordFilter] {
         var anyDifficulty = self
         anyDifficulty.complexity = nil
         var anyCategory = self
-        anyCategory.categoryId = nil
+        anyCategory.categoryIds = []
         var anything = anyCategory
         anything.complexity = nil
         var result: [WordFilter] = []

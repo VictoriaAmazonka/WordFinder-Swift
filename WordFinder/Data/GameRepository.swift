@@ -387,9 +387,10 @@ final class GameRepository: GameDataSource {
     private static func predicate(_ filter: WordFilter) -> (String, [SQLiteDatabase.Value]) {
         var parts = ["(IsPro = 0 OR ?)", "length(Word) <= ?"]
         var values: [SQLiteDatabase.Value] = [.int(filter.includePro ? 1 : 0), .int(filter.maxLength)]
-        if let categoryId = filter.categoryId {
-            parts.append("CategoryId = ?")
-            values.append(.int(categoryId))
+        if !filter.categoryIds.isEmpty {
+            let marks = Array(repeating: "?", count: filter.categoryIds.count).joined(separator: ", ")
+            parts.append("CategoryId IN (\(marks))")
+            values += filter.categoryIds.sorted().map { .int($0) }
         }
         if let complexity = filter.complexity {
             parts.append("Complexity = ?")

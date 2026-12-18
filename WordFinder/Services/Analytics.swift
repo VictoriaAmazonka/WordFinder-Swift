@@ -110,7 +110,7 @@ enum AnalyticsEvent: Equatable {
             ["mode": "\(mode.storedDuration)", "score": "\(score)", "is_record": "\(isRecord)"]
         case .hintsExhausted(let isPro): ["is_pro": "\(isPro)"]
         case .gameSetup(let setup):
-            ["category": setup.categoryId.map(String.init) ?? "all", "difficulty": setup.difficulty.analyticsValue,
+            ["category": setup.analyticsCategory, "difficulty": setup.difficulty.analyticsValue,
              "grid": "\(setup.grid.side)"]
         case .lockedOptionTapped(let option): ["kind": option.kind, "value": option.value]
         case .paywallShown(let source), .purchaseStarted(let source): ["source": source.rawValue]
@@ -147,7 +147,7 @@ enum AnalyticsEvent: Equatable {
         case .gameFinished(let mode, let score, let isRecord):
             ["mode": .int(mode.storedDuration), "score": .int(score), "is_record": .bool(isRecord)]
         case .gameSetup(let setup):
-            ["category": setup.categoryId.map { .int($0) } ?? .string("all"),
+            ["category": Int(setup.analyticsCategory).map { .int($0) } ?? .string(setup.analyticsCategory),
              "difficulty": .string(setup.difficulty.analyticsValue), "grid": .int(setup.grid.side)]
         case .lockedOptionTapped(let option): ["kind": .string(option.kind), "value": .string(option.value)]
         case .paywallShown(let source), .purchaseStarted(let source): ["source": .string(source.rawValue)]
@@ -302,5 +302,13 @@ struct LogAnalytics: AnalyticsService {
     func track(_ event: AnalyticsEvent) {
         let params = event.parameters.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         log.info("\(event.name, privacy: .public) \(params, privacy: .public)")
+    }
+}
+
+private extension GameSetup {
+    /// The category id, "all", or "multiple" for a mix (the ids would give too many distinct values).
+    var analyticsCategory: String {
+        guard let first = categoryIds.first else { return "all" }
+        return categoryIds.count == 1 ? "\(first)" : "multiple"
     }
 }

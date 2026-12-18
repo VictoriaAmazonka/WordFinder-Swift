@@ -14,7 +14,7 @@ extension L10n {
     static var categoriesDifficulty: String { categories("Categories.Difficulty", "Difficulty") }
     static var categoriesGrid: String { categories("Categories.Grid", "Grid") }
     static var categoriesGridSize: String { categories("Categories.GridSize", "Grid size") }
-    static var categoriesCategory: String { categories("Categories.Category", "Category") }
+    static var categoriesCategory: String { categories("Categories.Category", "Categories") }
     static func categoriesFreeCount(_ free: Int, _ total: Int) -> String {
         categories("Categories.FreeCount", "%1$d of %2$d free", free, total)
     }
@@ -33,6 +33,10 @@ extension L10n {
     }
     static var categoriesMoreCaption: String { categories("Categories.MoreCaption", "with Premium") }
     static var categoriesPremium: String { categories("Categories.Premium", "Premium") }
+    /// Start button, two or more chosen: "3 categories".
+    static func categoriesCount(_ count: Int) -> String {
+        categories("Categories.Count", "%d categories", count)
+    }
     static func categoriesStart(category: String, difficulty: String, grid: String) -> String {
         categories("Categories.Start", "Start · %1$@, %2$@, %3$@", category, difficulty, grid)
     }

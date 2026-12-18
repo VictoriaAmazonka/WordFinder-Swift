@@ -43,7 +43,6 @@ extension L10n {
     static var dailyHomeResult: String { daily("Daily.Home.Result", "Result") }
     static func dailyStreakChip(_ days: Int) -> String { daily("Daily.Home.StreakLabel", "Streak: %d", days) }
 
-    static var dailyToday: String { daily("Daily.Today", "Today's challenge") }
     static func dailyTodayText(penalty: Int) -> String {
         daily("Daily.TodayText", "5 words, the same for everyone. The clock counts up; a hint adds %d s.", penalty)
     }

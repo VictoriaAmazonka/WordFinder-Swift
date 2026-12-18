@@ -428,13 +428,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Category"
+            "value" : "Categories"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Категорія"
+            "value" : "Категорії"
           }
         }
       }
@@ -452,6 +452,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Змінити"
+          }
+        }
+      }
+    },
+    "Categories.Count" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d categories"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Категорій: %d"
           }
         }
       }
@@ -1795,23 +1812,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "час"
-          }
-        }
-      }
-    },
-    "Daily.Today" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Today's challenge"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Завдання дня"
           }
         }
       }

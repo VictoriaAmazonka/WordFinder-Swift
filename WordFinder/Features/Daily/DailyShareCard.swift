@@ -42,11 +42,10 @@ struct DailySummary: Equatable {
 }
 
 /// The light share card (Daily mockup): logo and number, date, five blocks (green no hint, teal with a hint,
-/// grey missed), solved / time / streak. Shown on the Daily screen and rendered as an image for sharing.
+/// grey missed), solved / time / streak. Only rendered as an image for sharing
+/// (the Daily screen shows `DailyResultCard`).
 struct DailyShareCard: View {
     let summary: DailySummary
-    /// Blocks pop in one after another on screen; the rendered image always shows them.
-    var blocksShown = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -64,7 +63,6 @@ struct DailyShareCard: View {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(color(mark))
                         .frame(height: 54)
-                        .dailyBlockAppear(blocksShown, index: index)
                 }
             }
             .padding(.top, 22)

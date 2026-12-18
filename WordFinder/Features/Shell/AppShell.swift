@@ -12,25 +12,28 @@ struct AppShell: View {
 
     var body: some View {
         @Bindable var router = router
-        ZStack {
-            Ink.background.ignoresSafeArea()
-            ForEach(AppTab.allCases, id: \.self) { tab in
-                if visitedTabs.contains(tab) {
-                    let isActive = router.tab == tab
-                    tabContent(tab)
-                        .opacity(isActive ? 1 : 0)
-                        .allowsHitTesting(isActive)
-                        .accessibilityHidden(!isActive)
+        // The tab bar sits below the tabs, not in a `safeAreaInset`: the inset does not reach scroll views
+        // inside a NavigationStack, which then hid their last rows behind the bar and would not scroll.
+        VStack(spacing: 0) {
+            ZStack {
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    if visitedTabs.contains(tab) {
+                        let isActive = router.tab == tab
+                        tabContent(tab)
+                            .opacity(isActive ? 1 : 0)
+                            .allowsHitTesting(isActive)
+                            .accessibilityHidden(!isActive)
+                    }
                 }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if !router.isTabBarHidden {
                 WFTabBar(selection: $router.tab) { tab in
                     if tab == .play { router.popToRoot() }
                 }
             }
         }
+        .background(Ink.background.ignoresSafeArea())
         .onChange(of: router.tab, initial: true) { _, tab in
             visitedTabs.insert(tab)
         }

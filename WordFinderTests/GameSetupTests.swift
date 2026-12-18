@@ -34,11 +34,11 @@ struct GameSetupTests {
     }
 
     @Test func lockedChoicesFallBackToTheStandardSetup() {
-        let stored = GameSetup(categoryId: 31, difficulty: .hard, grid: .large)
+        let stored = GameSetup(categoryIds: [31], difficulty: .hard, grid: .large)
         #expect(SetupLocks(isPro: true, freeCategoryIds: freeIds).effective(stored) == stored)
         // After a refund: every Premium option goes back to the standard one.
         #expect(SetupLocks(isPro: false, freeCategoryIds: freeIds).effective(stored) == .standard)
-        let free = GameSetup(categoryId: 24, difficulty: .easy, grid: .regular)
+        let free = GameSetup(categoryIds: [24], difficulty: .easy, grid: .regular)
         #expect(SetupLocks(isPro: false, freeCategoryIds: freeIds).effective(free) == free)
     }
 
@@ -57,11 +57,13 @@ struct GameSetupTests {
     }
 
     @Test func analyticsEventsCarryTheSetup() {
-        let setup = GameSetup(categoryId: 13, difficulty: .medium, grid: .small)
+        let setup = GameSetup(categoryIds: [13], difficulty: .medium, grid: .small)
         #expect(AnalyticsEvent.gameSetup(setup).name == "game_setup")
         #expect(AnalyticsEvent.gameSetup(setup).firebaseParameters ==
                 ["category": .int(13), "difficulty": .string("medium"), "grid": .int(4)])
         #expect(AnalyticsEvent.gameSetup(.standard).parameters == ["category": "all", "difficulty": "medium", "grid": "5"])
+        let mix = GameSetup(categoryIds: [5, 24], difficulty: .easy, grid: .regular)
+        #expect(AnalyticsEvent.gameSetup(mix).parameters == ["category": "multiple", "difficulty": "easy", "grid": "5"])
         let tap = AnalyticsEvent.lockedOptionTapped(.grid(.large))
         #expect(tap.name == "locked_option_tapped")
         #expect(tap.parameters == ["kind": "grid", "value": "6x6"])
@@ -73,14 +75,14 @@ struct GameSetupTests {
     @Test func newPlayersStartWithTheStandardSetup() {
         let settings = AppSettings(defaults: makeDefaults(), preferredLocalization: "en")
         #expect(settings.gameSetup == .standard)
-        #expect(settings.gameSetup == GameSetup(categoryId: nil, difficulty: .medium, grid: .regular))
+        #expect(settings.gameSetup == GameSetup(categoryIds: [], difficulty: .medium, grid: .regular))
         #expect(settings.lastMode == .timed(minutes: 2))
     }
 
     @Test func theSetupIsStoredUnderItsOwnKeys() {
         let defaults = makeDefaults()
         let settings = AppSettings(defaults: defaults, preferredLocalization: "en")
-        settings.gameSetup = GameSetup(categoryId: 24, difficulty: .hard, grid: .large)
+        settings.gameSetup = GameSetup(categoryIds: [24], difficulty: .hard, grid: .large)
         settings.lastMode = .freeplay
         #expect(defaults.integer(forKey: "GameSetup.Category") == 24)
         #expect(defaults.integer(forKey: "GameSetup.Difficulty") == 2)
@@ -88,12 +90,39 @@ struct GameSetupTests {
         #expect(defaults.integer(forKey: "GameSetup.LastMode") == -1)
 
         let reloaded = AppSettings(defaults: defaults, preferredLocalization: "en")
-        #expect(reloaded.gameSetup == GameSetup(categoryId: 24, difficulty: .hard, grid: .large))
+        #expect(reloaded.gameSetup == GameSetup(categoryIds: [24], difficulty: .hard, grid: .large))
         #expect(reloaded.lastMode == .freeplay)
 
-        reloaded.gameSetup.categoryId = nil
+        reloaded.gameSetup.categoryIds = []
         #expect(defaults.object(forKey: "GameSetup.Category") == nil)
-        #expect(AppSettings(defaults: defaults, preferredLocalization: "en").gameSetup.categoryId == nil)
+        #expect(AppSettings(defaults: defaults, preferredLocalization: "en").gameSetup.categoryIds.isEmpty)
+    }
+
+    @Test func severalCategoriesAreStoredTogether() {
+        let defaults = makeDefaults()
+        func reload() -> AppSettings { AppSettings(defaults: defaults, preferredLocalization: "en") }
+        // A single choice stored by an earlier version still loads.
+        defaults.set(24, forKey: "GameSetup.Category")
+        let settings = reload()
+        #expect(settings.gameSetup.categoryIds == [24])
+
+        settings.gameSetup.categoryIds.insert(5)
+        #expect(defaults.array(forKey: "GameSetup.Categories") as? [Int] == [5, 24])
+        #expect(defaults.object(forKey: "GameSetup.Category") == nil)
+        #expect(reload().gameSetup.categoryIds == [5, 24])
+
+        settings.gameSetup.categoryIds = [5]
+        #expect(defaults.object(forKey: "GameSetup.Categories") == nil)
+        #expect(reload().gameSetup.categoryIds == [5])
+
+        settings.gameSetup.categoryIds = []
+        #expect(reload().gameSetup.categoryIds.isEmpty)
+    }
+
+    @Test func onlyLockedCategoriesAreDroppedFromAMix() {
+        let mix = GameSetup(categoryIds: [5, 24, 31], difficulty: .easy, grid: .regular)
+        #expect(SetupLocks(isPro: false, freeCategoryIds: freeIds).effective(mix).categoryIds == [5, 24])
+        #expect(SetupLocks(isPro: true, freeCategoryIds: freeIds).effective(mix) == mix)
     }
 
     @Test func unknownStoredValuesReadAsStandard() {
@@ -106,12 +135,12 @@ struct GameSetupTests {
     // MARK: Filter
 
     @Test func filterWidensDifficultyFirstThenCategory() {
-        let filter = WordFilter(includePro: false, categoryId: 5, complexity: .medium, maxLength: 16)
+        let filter = WordFilter(includePro: false, categoryIds: [5], complexity: .medium, maxLength: 16)
         #expect(filter.fallbacks == [
             filter,
-            WordFilter(includePro: false, categoryId: 5, complexity: nil, maxLength: 16),
-            WordFilter(includePro: false, categoryId: nil, complexity: .medium, maxLength: 16),
-            WordFilter(includePro: false, categoryId: nil, complexity: nil, maxLength: 16),
+            WordFilter(includePro: false, categoryIds: [5], complexity: nil, maxLength: 16),
+            WordFilter(includePro: false, categoryIds: [], complexity: .medium, maxLength: 16),
+            WordFilter(includePro: false, categoryIds: [], complexity: nil, maxLength: 16),
         ])
         // Premium access and the board size never widen; duplicates are dropped.
         #expect(filter.fallbacks.allSatisfy { !$0.includePro && $0.maxLength == 16 })
@@ -122,8 +151,8 @@ struct GameSetupTests {
         #expect(GridSize.small.maxWordLength == 10)
         #expect(GridSize.regular.maxWordLength == 25)
         #expect(GridSize.large.maxWordLength == 36)
-        #expect(WordFilter(setup: GameSetup(categoryId: 3, difficulty: .easy, grid: .small), includePro: true)
-                == WordFilter(includePro: true, categoryId: 3, complexity: .easy, maxLength: 10))
+        #expect(WordFilter(setup: GameSetup(categoryIds: [3], difficulty: .easy, grid: .small), includePro: true)
+                == WordFilter(includePro: true, categoryIds: [3], complexity: .easy, maxLength: 10))
     }
 
     // MARK: Engine
@@ -146,7 +175,7 @@ struct GameSetupTests {
     @Test(arguments: GridSize.allCases)
     func everyGridSizePlays(grid: GridSize) {
         let data = FakeData(["beat", "lyrics", "harmony", "orchestra"])
-        let engine = makeEngine(data, setup: GameSetup(categoryId: nil, difficulty: .easy, grid: grid))
+        let engine = makeEngine(data, setup: GameSetup(categoryIds: [], difficulty: .easy, grid: grid))
         engine.start(mode: .freeplay)
         #expect(engine.gridSize == grid.side)
         for _ in 0..<4 {
@@ -172,7 +201,7 @@ struct GameSetupTests {
 
     @Test func swipesUseTheBoardSize() {
         let data = FakeData(["beat"])
-        let engine = makeEngine(data, setup: GameSetup(categoryId: nil, difficulty: .easy, grid: .large))
+        let engine = makeEngine(data, setup: GameSetup(categoryIds: [], difficulty: .easy, grid: .large))
         engine.start(mode: .freeplay)
         engine.tapTile(at: 5)
         #expect(!engine.extendPath(to: 6), "row wrap on 6×6 is not a neighbour")
@@ -181,7 +210,7 @@ struct GameSetupTests {
 
     @Test func wordsLongerThanTheBoardAreNeverDealt() {
         let data = FakeData(["abcdefghijklmnopq", "beat"]) // 17 letters: too long for 4×4
-        let engine = makeEngine(data, setup: GameSetup(categoryId: nil, difficulty: .easy, grid: .small))
+        let engine = makeEngine(data, setup: GameSetup(categoryIds: [], difficulty: .easy, grid: .small))
         engine.start(mode: .freeplay)
         #expect(engine.guessWord.word == "beat")
         engine.skipWord()
@@ -202,7 +231,7 @@ struct GameSetupTests {
         set(4, category: 5, .medium)             // fig
         set(5, category: 5, .easy)               // pea
         set(6, category: 24, .hard)              // yak
-        let engine = makeEngine(data, setup: GameSetup(categoryId: 24, difficulty: .medium, grid: .regular), isPro: false)
+        let engine = makeEngine(data, setup: GameSetup(categoryIds: [24], difficulty: .medium, grid: .regular), isPro: false)
         engine.start(mode: .freeplay)
         var dealt: [String] = [engine.guessWord.word]
         for _ in 0..<5 {

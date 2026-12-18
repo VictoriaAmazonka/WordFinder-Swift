@@ -99,13 +99,13 @@ struct WordFitterTests {
             #expect(categories.count == 33)
             for category in categories {
                 for complexity in Complexity.allCases {
-                    let filter = WordFilter(includePro: true, categoryId: category, complexity: complexity,
+                    let filter = WordFilter(includePro: true, categoryIds: [category], complexity: complexity,
                                             maxLength: grid.maxWordLength)
                     var words: [String] = []
                     for level in filter.fallbacks where words.isEmpty {
                         var sql = "SELECT Word FROM \(table) WHERE IsRetired = 0 AND length(Word) <= ?"
                         var values: [SQLiteDatabase.Value] = [.int(level.maxLength)]
-                        if let id = level.categoryId { sql += " AND CategoryId = ?"; values.append(.int(id)) }
+                        if let id = level.categoryIds.first { sql += " AND CategoryId = ?"; values.append(.int(id)) }
                         if let c = level.complexity { sql += " AND Complexity = ?"; values.append(.int(c.rawValue)) }
                         words = try db.query(sql + " ORDER BY Id", values) { $0.string(0) }
                     }

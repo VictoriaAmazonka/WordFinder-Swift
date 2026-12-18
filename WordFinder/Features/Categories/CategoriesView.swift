@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Categories & difficulty (Categories.dc.html): difficulty and grid pickers, the category grid and
 /// "Start · <category>, <difficulty>, <grid>". The choice is stored in `AppSettings.gameSetup` and
-/// applies to every Quick play game. Premium options (Hard, 4×4, 6×6, all but the 5 free categories)
+/// applies to every Quick play game. Categories toggle, so several can be mixed; with none chosen
+/// "All words" is selected, and tapping it clears the others. Premium options (Hard, 4×4, 6×6, all but the 5 free categories)
 /// are gold with a lock; tapping one opens the paywall through `PaywallTriggers.lockedContent(_:)`.
 ///
 /// Free players see "All words", the 5 free categories, 3 locked ones and a "+N more with Premium"
@@ -150,8 +151,8 @@ struct CategoriesView: View {
                 case .all:
                     CategoryTile(title: L10n.categoriesAllWords,
                                  caption: L10n.categoriesAllWordsCaption(allWordsLeft),
-                                 style: setup.categoryId == nil ? .selected : .open) {
-                        choose(categoryId: nil)
+                                 style: setup.categoryIds.isEmpty ? .selected : .open) {
+                        chooseAllWords()
                     }
                 case .category(let summary, let isLocked):
                     if isLocked {
@@ -162,8 +163,8 @@ struct CategoriesView: View {
                     } else {
                         CategoryTile(title: summary.name,
                                      caption: L10n.categoriesFound(summary.found, summary.available),
-                                     style: setup.categoryId == summary.id ? .selected : .open) {
-                            choose(categoryId: summary.id)
+                                     style: setup.categoryIds.contains(summary.id) ? .selected : .open) {
+                            toggle(categoryId: summary.id)
                         }
                     }
                 case .more(let count):
@@ -180,7 +181,12 @@ struct CategoriesView: View {
     // MARK: - Start
 
     private var startLabel: String {
-        let category = setup.categoryId.flatMap { id in summaries.first { $0.id == id }?.name } ?? L10n.categoriesAllWords
+        let chosen = summaries.filter { setup.categoryIds.contains($0.id) }
+        let category = switch chosen.count {
+        case 0: L10n.categoriesAllWords
+        case 1: chosen[0].name
+        default: L10n.categoriesCount(chosen.count)
+        }
         return L10n.categoriesStart(category: category, difficulty: L10n.gameComplexity(setup.difficulty),
                                     grid: L10n.gridLabel(setup.grid))
     }
@@ -214,9 +220,14 @@ struct CategoriesView: View {
         app.settings.gameSetup = with { $0.grid = grid }
     }
 
-    private func choose(categoryId: Int?) {
-        guard categoryId != setup.categoryId else { return }
-        app.settings.gameSetup = with { $0.categoryId = categoryId }
+    private func chooseAllWords() {
+        guard !setup.categoryIds.isEmpty else { return }
+        app.settings.gameSetup = with { $0.categoryIds = [] }
+    }
+
+    /// Adds or removes one category; removing the last one goes back to "All words".
+    private func toggle(categoryId: Int) {
+        app.settings.gameSetup = with { $0.categoryIds.formSymmetricDifference([categoryId]) }
     }
 
     /// The current (effective) setup with one change, so a stale locked option is not written back.
