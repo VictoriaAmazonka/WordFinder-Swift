@@ -73,10 +73,13 @@ Code: `WordFinder/Services/Firebase/` (`FirebaseBootstrap`, `FirebaseAnalyticsSe
    $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/GoogleService-Info.plist
    $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)
    ```
-3. With user script sandboxing on (`ENABLE_USER_SCRIPT_SANDBOXING = YES`), the input files above are
-   required; if the script still fails, set it to `NO` for the app target.
+3. The app target already has `ENABLE_USER_SCRIPT_SANDBOXING = NO` (needed by "Generate Framework dSYMs", below);
+   keep the input files above anyway so Xcode orders the phase after the dSYM is written.
 4. Builds without `GoogleService-Info.plist` (unit-test CI) can skip the upload: wrap the line in
    `if [ -f "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/GoogleService-Info.plist" ]; then ... fi`.
+5. The "Generate Framework dSYMs" phase (`Tools/xcode/framework-dsyms.sh`, archives only) writes dSYMs for the
+   prebuilt Firebase/Google Ads frameworks, which ship without them, so App Store Connect stops reporting
+   "Upload Symbols Failed". They hold only matching UUIDs: Google's own frames stay unsymbolicated.
 
 ## 5. App Store Connect → App Privacy
 
