@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WordFinder architecture</title>
+<meta name="claude:search" content="An architecture map of the WordFinder iOS word puzzle: the app's SwiftUI layers, services and local database, and how they talk to Apple, Firebase and Google ad services. A large wiring diagram is followed by a service-by-service table, step-by-step flows and the backend write rules. Dark slate page with orange, teal and silver accents, like a system design document.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0E1621;--s1:#172231;--s2:#1F2D3F;--line:#2A3A4F;--line2:#3A4B62;--ink:#F2F5F8;--ink2:#C9D4E0;--mute:#9AABBF;--ember:#FF8F5E;--teal:#5CC6D6;--apple:#C9D4E0;--gold:#FFC857}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg)}
+body{margin:0;color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Unbounded,Manrope,sans-serif;line-height:1.1;margin:0;font-weight:700}
+h1{font-size:clamp(32px,5vw,48px);letter-spacing:-.01em}
+h2{font-size:clamp(22px,3vw,30px);margin-bottom:14px}
+h3{font-size:17px;margin-bottom:10px}
+p{margin:0 0 12px;max-width:70ch}
+code{font:13.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink2);background:var(--s2);padding:1px 5px;border-radius:6px;overflow-wrap:anywhere}
+a{color:var(--ember)}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.alt{background:var(--s1)}
+.lede{font-size:18px;color:var(--ink2);max-width:62ch;margin-top:14px}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;margin-top:22px;padding-bottom:4px}
+nav a{flex:none;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:16px;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+nav a:hover,nav a:focus-visible{border-color:var(--ember);outline:none}
+figure{margin:26px 0 0}
+.dia{overflow-x:auto;border-radius:24px;background:var(--bg)}
+.dia svg{display:block;width:100%;min-width:980px;height:auto}
+figcaption{color:var(--mute);font-size:14px;margin-top:10px;max-width:90ch}
+.ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
+.idea{background:var(--s2);border-radius:20px;padding:20px}
+.idea h3{color:var(--ember)}
+.idea p{color:var(--ink2);font-size:15.5px;margin:0}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;color:var(--mute);font-weight:600;font-size:13.5px;padding:10px 12px;border-bottom:1px solid var(--line2)}
+td{padding:12px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink2)}
+td:first-child{color:var(--ink);font-weight:700;white-space:nowrap}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:1px}
+.flows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.flow{background:var(--s1);border:1px solid var(--line);border-radius:22px;padding:20px 20px 8px}
+.flow ol{margin:0;padding:0;list-style:none;counter-reset:s}
+.flow li{counter-increment:s;position:relative;padding:0 0 14px 38px;color:var(--ink2);font-size:15.5px}
+.flow li::before{content:counter(s);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;background:var(--s2);color:var(--ember);font:700 13px/26px Unbounded,sans-serif;text-align:center}
+.flow li:not(:last-child)::after{content:"";position:absolute;left:12.5px;top:30px;bottom:4px;width:1px;background:var(--line2)}
+.pipe{display:grid;gap:10px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.1fr) auto minmax(0,1.3fr);gap:10px;align-items:center}
+.row div{background:var(--s2);border-radius:16px;padding:12px 14px;font-size:15px;color:var(--ink2)}
+.row b{display:block;color:var(--ink);font-size:15px}
+.row .to{background:none;padding:0;color:var(--ember);font-weight:700;font-size:20px}
+.row .fb{box-shadow:inset 0 0 0 1px var(--ember)}
+.row .app{box-shadow:inset 0 0 0 1px var(--line2)}
+@media(max-width:720px){.row{grid-template-columns:minmax(0,1fr)}.row .to{transform:rotate(90deg);justify-self:center}}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+.rule{border:1px solid var(--line2);border-radius:18px;padding:16px}
+.rule code{display:inline-block;margin-bottom:8px}
+.rule p{margin:0;font-size:15px;color:var(--ink2)}
+.rule .w{color:var(--ember);font-weight:700}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute);font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>WordFinder architecture</h1>
+<p class="lede">A local-first SwiftUI app. Everything you play comes from an on-device SQLite database; Apple, Firebase and Google services only add to it, and each one can be missing without breaking a game.</p>
+<nav class="scroll" aria-label="Sections">
+<a href="#map">Map</a><a href="#ideas">Design ideas</a><a href="#services">Services</a><a href="#flows">Flows</a><a href="#backend">Backend rules</a><a href="#content">Content pipeline</a>
+</nav>
+
+<figure id="map">
+<div class="dia"><svg id="svg" viewBox="0 0 1200 830" role="img" aria-label="The WordFinder app in layers (SwiftUI screens, AppModel, services, core logic, local SQLite and UserDefaults) connected by labelled arrows to Apple services (StoreKit, iCloud key-value store, notifications), Firebase (Auth with App Check, Firestore, Cloud Storage, Cloud Functions, Remote Config, Analytics) and Google ads (UMP consent and AdMob)." font-family="Manrope, system-ui, sans-serif"></svg></div>
+<figcaption>Screens talk only to <code>AppModel</code>'s services; each service owns exactly one outside system, behind a protocol. Arrows show who calls whom and what moves. Firebase is off entirely when <code>GoogleService-Info.plist</code> is not bundled; ads are off for Premium players.</figcaption>
+</figure>
+</div>
+</header>
+
+<section class="band alt" id="ideas">
+<div class="wrap">
+<h2>Five ideas hold it together</h2>
+<div class="ideas">
+<div class="idea"><h3>Local first</h3><p><code>Library/Words.db</code> (SQLite, schema v5) holds words, scores and progress. A game never waits for the network: results are saved locally first, then rated, synced or logged in the background.</p></div>
+<div class="idea"><h3>Every service is optional</h3><p><code>FirebaseBootstrap</code> configures Firebase only if the plist is bundled; each <code>Firebase…Source.makeIfAvailable()</code> returns <code>nil</code> otherwise, and the service becomes a no-op. No AdMob SDK or app ID means no ads.</p></div>
+<div class="idea"><h3>Protocol seams</h3><p>Services depend on small protocols (<code>RemoteContentSource</code>, <code>DailySource</code>, <code>AdService</code>, <code>CloudKeyValueStore</code>…). Tests and <code>-wf…</code> debug flags swap in fakes, so screenshots never touch real iCloud or ads.</p></div>
+<div class="idea"><h3>One composition root</h3><p><code>WordFinderApp</code> builds a single <code>AppModel</code> and <code>Router</code> and injects them with <code>.environment</code>. There is no DI container: dependencies are passed as closures like <code>isPro: { store.isPro }</code>.</p></div>
+<div class="idea"><h3>Premium is a live gate</h3><p><code>StoreService.isPro</code> is checked at call time. For Premium players the ad SDK is never started, paywalls never auto-open and the hint limits lift, from the moment the purchase lands.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="services">
+<div class="wrap">
+<h2>How each outside service is used</h2>
+<p style="color:var(--ink2)">Every row is one integration: which app class owns it, what it is for, and when it runs.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Service</th><th>Owned by</th><th>What we use it for</th><th>When it runs</th></tr></thead>
+<tbody id="svc"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="flows">
+<div class="wrap">
+<h2>Six flows, step by step</h2>
+<div class="flows" id="flowlist"></div>
+</div>
+</section>
+
+<section class="band" id="backend">
+<div class="wrap">
+<h2>Backend: who may write what</h2>
+<p style="color:var(--ink2)">Firestore and Storage rules deny everything not listed. Clients read; only the Admin SDK tools and Cloud Functions write shared data. Functions run in <code>europe-west1</code> with App Check enforced.</p>
+<div class="rules" id="rules"></div>
+</div>
+</section>
+
+<section class="band alt" id="content">
+<div class="wrap">
+<h2>Content pipeline: from CSV to the player</h2>
+<p style="color:var(--ink2)"><code>Content/*.csv</code> is the source of truth. <code>wordgen</code> builds the bundled database and publishes the same words as packs, so new words reach players without an App Store update.</p>
+<div class="pipe" id="pipe"></div>
+</div>
+</section>
+
+<footer class="band">
+<div class="wrap">
+<p>Drawn from the code on <code>main</code>: <code>App/AppModel.swift</code>, <code>Services/**</code>, <code>Store/StoreService.swift</code>, <code>Data/DatabaseBootstrap.swift</code>, <code>functions/src/index.ts</code>, <code>firebase/*.rules</code>. Setup details live in <code>Docs/Firebase.md</code> and <code>Docs/AdMob.md</code>.</p>
+</div>
+</footer>
+
+<script>
+{
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const C = {apple:'var(--apple)', fb:'var(--ember)', g:'var(--teal)', loc:'var(--line2)'};
+
+/* ---------- Diagram ---------- */
+const groups = [
+  {id:'apple', title:'Apple platform', note:'always on', items:[
+    {n:'App Store · StoreKit 2', d:'Premium non-consumable · Family Sharing · Ask to Buy', v:'Store', e:'buy · restore · entitlements', two:1},
+    {n:'iCloud key-value store', d:'one merged snapshot: scores, word progress, daily results', v:'Sync', e:'read · merge · write back', two:1},
+    {n:'UserNotifications', d:'local daily reminder, scheduled on device', v:'Daily', e:'schedule reminder'}]},
+  {id:'fb', title:'Firebase', note:'off without GoogleService-Info.plist', items:[
+    {n:'Auth + App Check', d:'anonymous uid · App Attest token (debug provider in Simulator)', v:'Auth', e:'sign in once, in background', two:1},
+    {n:'Cloud Firestore', d:'content/manifest · daily/{n} · leaderboards · players/{uid}', v:'Content, Daily, Rating', e:'read docs · own nickname', two:1},
+    {n:'Cloud Storage', d:'content/ word packs (checked by sha256)', v:'RemoteContent', e:'download packs'},
+    {n:'Cloud Functions · europe-west1', d:'submitScore · deletePlayerData · refreshSeeds', v:'Rating', e:'HTTPS · ID token · App Check', two:1},
+    {n:'Remote Config', d:'ads_enabled · interstitial_every_n_games · rewarded_daily_cap', v:'Ads', e:'fetch ad settings'},
+    {n:'Analytics', d:'events · user properties is_pro, ads_holdout', v:'Analytics', e:'log events'}]},
+  {id:'g', title:'Google ads', note:'free players only', items:[
+    {n:'UMP consent · ATT', d:'consent form in EEA/UK · tracking prompt after 2nd game', v:'Ads', e:'consent before any request', two:1},
+    {n:'AdMob (Google Mobile Ads)', d:'one rewarded + one interstitial, preloaded', v:'Ads', e:'load · show · reward callback', two:1}]}
+];
+
+const services = [
+  ['Store','StoreKit 2','apple'],['RemoteContent','word packs','fb'],['Leaderboard','global rating','fb'],
+  ['Daily','challenge, streak','fb'],['Ads','gate + policy','g'],['Sync','iCloud merge','apple'],
+  ['Auth','anonymous uid','fb'],['Analytics','events','fb'],['Settings','feedback, triggers','loc']
+];
+
+function draw(){
+  const svg = document.getElementById('svg');
+  let o = `<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker><marker id="ae" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--ember)"/></marker></defs>`;
+  const T = (x,y,s,size,fill,w,anchor) => `<text x="${x}" y="${y}" font-size="${size||12}" fill="${fill||'var(--mute)'}" font-weight="${w||400}" text-anchor="${anchor||'start'}">${esc(s)}</text>`;
+
+  /* device */
+  const dx=24, dy=40, dw=430, dh=770, lx=48, lw=382;
+  o += `<rect x="${dx}" y="${dy}" width="${dw}" height="${dh}" rx="44" fill="var(--s1)" stroke="var(--line2)" stroke-width="2"/>`;
+  o += `<rect x="${dx+dw/2-44}" y="${dy+12}" width="88" height="12" rx="6" fill="var(--bg)"/>`;
+  o += T(lx, dy+56, 'WordFinder app · SwiftUI, iOS 17+', 15, 'var(--ink)', 700);
+
+  const layer = (y,h,title,lines) => {
+    let s = `<rect x="${lx}" y="${y}" width="${lw}" height="${h}" rx="18" fill="var(--s2)" stroke="var(--line)"/>`;
+    s += T(lx+14, y+24, title, 13.5, 'var(--ink)', 700);
+    lines.forEach((l,i) => s += T(lx+14, y+44+i*18, l, 12));
+    return s;
+  };
+  const down = (y1,y2,label) => `<line x1="239" y1="${y1+3}" x2="239" y2="${y2-3}" stroke="var(--mute)" stroke-width="1.5" marker-end="url(#ar)"/>` + T(250, (y1+y2)/2+4, label, 11.5);
+
+  o += layer(110, 84, 'Features · SwiftUI screens', ['Home · Game · Daily · Words · Me · Paywall · Rating','read observable state; never import an SDK']);
+  o += down(194, 214, 'observe · call');
+  o += layer(214, 64, 'AppModel + Router', ['composition root, one instance via .environment']);
+  o += down(278, 298, 'owns');
+  o += layer(298, 240, 'Services & Store', []);
+  const bw=114, bh=56;
+  services.forEach((s,i) => {
+    const x = lx+12+(i%3)*(bw+8), y = 334+Math.floor(i/3)*(bh+10);
+    o += `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="12" fill="var(--s1)" stroke="${C[s[2]]}" stroke-width="1.5"/>`;
+    o += T(x+bw/2, y+23, s[0], 12.5, 'var(--ink)', 700, 'middle');
+    o += T(x+bw/2, y+41, s[1], 11.5, 'var(--mute)', 400, 'middle');
+  });
+  o += down(538, 558, 'uses');
+  o += layer(558, 88, 'Core · pure Swift, no UI, no network', ['GameEngine · HintPolicy · GameTimer · LetterGrid','DailyPicker · SyncSnapshot merge (union / max / min)']);
+  o += down(646, 666, 'reads · writes');
+  o += layer(666, 124, 'Data · on device', []);
+  o += `<rect x="${lx+12}" y="700" width="236" height="78" rx="12" fill="var(--s1)" stroke="var(--line2)"/>`;
+  o += T(lx+26, 722, 'Library/Words.db', 13, 'var(--ink)', 700);
+  o += T(lx+26, 740, 'SQLite schema v5 · GameRepository');
+  o += T(lx+26, 758, 'words, scores, word progress');
+  o += `<rect x="${lx+256}" y="700" width="114" height="78" rx="12" fill="var(--s1)" stroke="var(--line2)"/>`;
+  o += T(lx+313, 722, 'UserDefaults', 13, 'var(--ink)', 700, 'middle');
+  o += T(lx+313, 740, 'settings, IsPro', 11.5, 'var(--mute)', 400, 'middle');
+  o += T(lx+313, 758, 'daily results', 11.5, 'var(--mute)', 400, 'middle');
+
+  /* external groups */
+  const gx=650, gw=500, ix=662, iw=476, ih=46, gap=8;
+  let y = 40; const pos = {};
+  groups.forEach(g => {
+    const h = 44 + g.items.length*ih + (g.items.length-1)*gap + 12;
+    o += `<rect x="${gx}" y="${y}" width="${gw}" height="${h}" rx="22" fill="none" stroke="${C[g.id]}" stroke-width="1.5"/>`;
+    o += T(gx+16, y+27, g.title, 15, C[g.id], 700);
+    o += T(gx+gw-16, y+27, g.note, 12, 'var(--mute)', 400, 'end');
+    g.items.forEach((it,i) => {
+      const iy = y+44+i*(ih+gap), cy = iy+ih/2;
+      pos[it.n] = cy;
+      o += `<rect x="${ix}" y="${iy}" width="${iw}" height="${ih}" rx="12" fill="var(--s2)"/>`;
+      o += T(ix+14, iy+19, it.n, 13, 'var(--ink)', 700);
+      o += T(ix+iw-14, iy+19, 'via ' + it.v, 11.5, C[g.id], 600, 'end');
+      o += T(ix+14, iy+37, it.d, 12);
+      o += `<line x1="${dx+dw+2}" y1="${cy}" x2="${gx-2}" y2="${cy}" stroke="${C[g.id]}" stroke-width="1.4" stroke-opacity=".8" marker-end="url(#ar)" ${it.two?'marker-start="url(#ar)"':''}/>`;
+      o += T((dx+dw+gx)/2, cy-7, it.e, 11.5, 'var(--ink2)', 400, 'middle');
+    });
+    y += h + 18;
+  });
+
+  /* functions write leaderboards in Firestore */
+  const f = pos['Cloud Functions · europe-west1'], s = pos['Cloud Firestore'];
+  o += `<path d="M${ix+iw} ${f} C1186 ${f} 1186 ${s} ${ix+iw+2} ${s}" fill="none" stroke="var(--ember)" stroke-width="1.5" marker-end="url(#ae)"/>`;
+  o += `<text transform="translate(1188 ${(f+s)/2}) rotate(-90)" font-size="11.5" fill="var(--ember)" text-anchor="middle">writes rating</text>`;
+
+  svg.innerHTML = o;
+}
+draw();
+
+/* ---------- Services table ---------- */
+const svc = [
+  ['fb','Firebase Auth','AuthService','Anonymous sign-in gives every player a stable uid with no account screen. Firestore reads of daily/ and leaderboards/ and all function calls need it.','Launch, in a background task; startup never waits.'],
+  ['fb','App Check','FirebaseBootstrap','App Attest proves calls come from the real app; the functions reject calls without a token. Debug provider in Debug and the Simulator.','Set up before FirebaseApp.configure(); token sent with every function call.'],
+  ['fb','Cloud Firestore','FirebaseContentSource, FirebaseDailySource, FirebaseLeaderboardSource','Reads the word-pack manifest, published daily puzzles and leaderboard pages. Writes only the player’s own nickname to players/{uid}.','Manifest: on foreground, at most once per 7 days. Daily: when the day opens. Boards: when the rating sheet opens.'],
+  ['fb','Cloud Storage','FirebaseContentSource','Downloads word packs listed in the manifest; the sha256 is checked, then words are upserted by Id into SQLite.','After a newer manifest version is found.'],
+  ['fb','Cloud Functions','FirebaseLeaderboardSource','submitScore validates a timed or daily result, keeps the best, rate-limits and returns rank. deletePlayerData erases the player’s rating data.','After a rated game, if online. Delete: from Me.'],
+  ['fb','Remote Config','FirebaseAdConfigSource','Tunes ads without a release: ads_enabled, interstitial_every_n_games, rewarded_daily_cap.','When AdsController prepares ads (free players only).'],
+  ['fb','Analytics','FirebaseAnalyticsService','Product events plus is_pro and ads_holdout user properties. Always paired with an on-device log.','On each tracked event.'],
+  ['apple','StoreKit 2','StoreService','The single Premium purchase, restore, Ask to Buy, refunds via Transaction.updates. Founder status for buyers before 2.x.','Product load at launch; entitlements on launch and on every transaction update.'],
+  ['apple','iCloud key-value store','SyncService','Carries one snapshot of scores, word progress and daily results between devices. Merges only add progress.','Launch, every foreground, after each game, and when iCloud reports a change.'],
+  ['apple','UserNotifications','DailyService (SystemReminderScheduler)','A local daily-puzzle reminder. Permission is asked after the 2nd finished daily.','Rescheduled when daily results or the setting change.'],
+  ['g','UMP · ATT','UMPConsentProvider, SystemTrackingAuthorizer','Consent first: no ad request without it. Ads stay non-personalized unless tracking is allowed.','Before the first ad; ATT after the 2nd game behind an explainer sheet.'],
+  ['g','AdMob','AdMobAdService via AdsController','Rewarded video refills today’s hints or adds 30 s (that game is then unrated). Interstitial every N games. Never for Premium.','Preloaded after entitlements are checked; reloaded after each show.']
+];
+document.getElementById('svc').innerHTML = svc.map(r =>
+  `<tr><td><span class="dot" style="background:${C[r[0]]}"></span>${esc(r[1])}</td><td><code>${esc(r[2])}</code></td><td>${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join('');
+
+/* ---------- Flows ---------- */
+const flows = [
+  ['App launch', [
+    '<code>WordFinderApp.init</code> registers fonts, then <code>FirebaseBootstrap</code> sets the App Check provider and configures Firebase if the plist is bundled.',
+    '<code>AppModel</code> picks analytics, opens <code>Library/Words.db</code> through <code>DatabaseBootstrap</code> (keeping the MAUI file and progress) and builds every service.',
+    'A background task signs in anonymously and refreshes the nickname; the first screen does not wait for it.',
+    'When the scene becomes active, <code>AppShell</code> checks for new words and runs an iCloud sync.']],
+  ['Finishing a timed game', [
+    '<code>GameEngine</code> ends synchronously and produces a <code>GameResult</code>; the repository saves score and progress in SQLite.',
+    'The router shows Game over at once.',
+    'If the game is rated (score above 0, no +30 s, online), <code>LeaderboardService</code> calls <code>submitScore</code>; the rank appears when it returns.',
+    '<code>SyncService</code> merges the new progress into iCloud.',
+    'For free players, <code>AdsController</code> may show an interstitial if one is due.']],
+  ['New words arrive', [
+    'On foreground, <code>RemoteContentService.refresh</code> runs if 7 days have passed since the last successful check.',
+    'It reads <code>content/manifest</code> from Firestore and skips packs that need a newer format or app build.',
+    'It downloads each language pack from Storage, checks its sha256 and upserts words by <code>Id</code> into SQLite.',
+    'Repository caches clear and the daily service picks up the new pool.']],
+  ['Daily Challenge', [
+    'The day number counts local days from 2026-12-01.',
+    '<code>DailyService</code> reads <code>daily/{n}</code> from Firestore with a timeout, caches it for 60 days, and otherwise falls back to <code>DailyPicker</code> on the bundled words.',
+    'The result is stored in <code>UserDefaults</code>; on-time results count for the streak and go to the <code>daily-{n}-{lang}</code> board.',
+    'A local notification reminds the player the next day.']],
+  ['Buying Premium', [
+    '<code>PaywallTriggers</code> may open the paywall automatically: never for Premium, at most once a session.',
+    '<code>StoreService.purchase</code> runs the StoreKit purchase; Ask to Buy results arrive later through <code>Transaction.updates</code>.',
+    '<code>isPro</code> flips and the <code>IsPro</code> key is kept for compatibility with the MAUI app.',
+    'Ads stop at once, Premium content unlocks, and analytics records <code>is_pro</code>.']],
+  ['Showing a rewarded ad', [
+    '<code>AdsController</code> waits until StoreKit has checked entitlements, then stops if the player is Premium, in the no-ads holdout, or <code>ads_enabled</code> is off.',
+    'UMP consent is collected where required; without it nothing is requested.',
+    'The SDK starts and preloads one rewarded and one interstitial ad.',
+    'The reward (refill today’s hints, or +30 s) is granted only from the SDK’s reward callback.']]
+];
+document.getElementById('flowlist').innerHTML = flows.map(f =>
+  `<div class="flow"><h3>${esc(f[0])}</h3><ol>${f[1].map(s => `<li>${s}</li>`).join('')}</ol></div>`).join('');
+
+/* ---------- Rules ---------- */
+const rules = [
+  ['content/**','Anyone reads.','wordgen publish (Admin SDK)','Firestore manifest and Storage word packs.'],
+  ['daily/{n}','Signed-in players read.','wordgen daily (Admin SDK)','Published ahead; never rewritten without --force.'],
+  ['leaderboards/{board}/entries/{uid}','Signed-in players read.','Cloud Functions only','submitScore, refreshSeeds (00:10 UTC daily), onPlayerWritten copies the filtered nickname.'],
+  ['players/{uid}','Only that player reads, creates, updates, deletes.','The player’s own app','Nickname only, checked by a character rule.']
+];
+document.getElementById('rules').innerHTML = rules.map(r =>
+  `<div class="rule"><code>${esc(r[0])}</code><p>${esc(r[1])}</p><p><span class="w">Writes:</span> ${esc(r[2])}</p><p style="color:var(--mute);margin-top:6px">${esc(r[3])}</p></div>`).join('');
+
+/* ---------- Pipeline ---------- */
+const pipe = [
+  ['app','Content/*.csv','words, clues, ids from 1001','wordgen build + verify','','Resources/Words.db','bundled in the app, copied to Library on update'],
+  ['fb','Content/*.csv + manifest.json','one content version','wordgen publish','','Storage content/ + Firestore content/manifest','read by RemoteContentService'],
+  ['fb','is_daily pool','same pick as DailyPicker','wordgen daily','','Firestore daily/{n}','read by DailyService'],
+  ['fb','seed-config.json','seed_NNN players','seed-leaderboard · refreshSeeds','','Firestore leaderboards','isSeed: true, ignored by analytics']
+];
+document.getElementById('pipe').innerHTML = pipe.map(p =>
+  `<div class="row"><div><b>${esc(p[1])}</b>${esc(p[2])}</div><div class="to" aria-hidden="true">→</div><div><b>${esc(p[3])}</b>Tools/</div><div class="to" aria-hidden="true">→</div><div class="${p[0]}"><b>${esc(p[5])}</b>${esc(p[6])}</div></div>`).join('');
+}
+</script>
+</body>
+</html>
