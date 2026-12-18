@@ -46,7 +46,6 @@ struct WordsView: View {
                     }
                     ForEach(filtered) { word in
                         WordRow(word: word, otherCode: code(other(shownLanguage))) {
-                            app.feedback.tap()
                             app.analytics.track(.wordLookedUp(language: shownLanguage))
                             lookUp = LookUpTerm(term: word.word.lowercased())
                         }
@@ -85,7 +84,6 @@ struct WordsView: View {
             Spacer(minLength: 8)
             SegmentedPicker(options: Language.allCases,
                             selection: Binding(get: { shownLanguage }, set: { value in
-                                app.feedback.tap()
                                 language = value
                             }),
                             size: .compact,
@@ -183,7 +181,6 @@ struct WordsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button(L10n.wordsEmptyPlay) {
-                    app.feedback.tap()
                     router.tab = .play
                 }
                 .buttonStyle(.primary)
@@ -195,7 +192,6 @@ struct WordsView: View {
 
     /// Starts a review game in the list's language (which becomes the word language, as on Me).
     private func startReview() {
-        app.feedback.tap()
         if shownLanguage != app.settings.language { app.settings.language = shownLanguage }
         app.analytics.track(.reviewStarted(count: counts.toReview))
         router.startGame(.review)

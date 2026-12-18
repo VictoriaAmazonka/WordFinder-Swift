@@ -105,38 +105,61 @@ struct GameEngineTests {
         engine.skipWord()
         #expect(engine.guessWord.word == "song")
         engine.hint()
-        #expect(engine.hintedTile != nil)
+        #expect(engine.userWord == "S___")
+    }
+
+    /// A connected path of `count` tiles from `start` that doesn't spell the answer.
+    private func wrongPath(count: Int) -> [Int] {
+        // Snake through the rows; reversed if it happens to spell the word.
+        let snake = [0, 1, 2, 3, 4, 9, 8, 7, 6, 5]
+        let path = Array(snake.prefix(count))
+        let word = path.map { engine.tiles[$0].letter }.joined()
+        return word == engine.guessWord.word.uppercased() ? Array(snake.suffix(count)) : path
     }
 
     @Test func aFullWrongAnswerIsReported() {
         engine.start(mode: .freeplay)
-        let wrong = engine.tiles.indices.filter { !engine.tiles[$0].isMain }.prefix(5)
-        for index in wrong { engine.tapTile(at: index) }
+        let path = wrongPath(count: 5)
+        for index in path { engine.tapTile(at: index) }
+        #expect(engine.selectedPath == path)
         #expect(engine.score == 0)
         #expect(events.last == .wrongWord)
     }
 
-    @Test func tappingASelectedTileLeavesAGapThatIsFilledFirst() {
+    @Test func tapsOnlyAddTilesNextToTheLastOne() {
+        engine.start(mode: .freeplay)
+        engine.tapTile(at: 12)
+        for index in [0, 10, 14, 24, 6, 8, 16, 18] { engine.tapTile(at: index) } // far and diagonal
+        #expect(engine.selectedPath == [12])
+        engine.tapTile(at: 13)
+        engine.tapTile(at: 11) // next to the first letter, not the last
+        #expect(engine.selectedPath == [12, 13])
+    }
+
+    @Test func tappingASelectedTileRemovesItAndEverythingAfterIt() {
         engine.start(mode: .freeplay)
         let tiles = answerTiles()
-        engine.tapTile(at: tiles[0])
+        for index in tiles.prefix(4) { engine.tapTile(at: index) }
         engine.tapTile(at: tiles[1])
-        engine.tapTile(at: tiles[0])
-        #expect(engine.userWord == "_E___")
-        engine.tapTile(at: tiles[0])
+        #expect(engine.userWord == "L____")
+        #expect(engine.tiles.filter(\.isChecked).count == 1)
+        engine.tapTile(at: tiles[1])
         #expect(engine.userWord == "LE___")
         engine.removeLastLetter()
         #expect(engine.userWord == "L____")
+        engine.tapTile(at: tiles[1])
         engine.clearAnswer()
         #expect(engine.userWord == "_____")
         #expect(engine.tiles.allSatisfy { !$0.isChecked })
+        engine.removeLastLetter()
+        #expect(engine.slots.isEmpty)
     }
 
     // MARK: Swipe
 
-    @Test func adjacencyIsEightNeighbour() {
-        #expect(GameEngine.areAdjacent(12, 6) && GameEngine.areAdjacent(12, 7) && GameEngine.areAdjacent(12, 18))
-        #expect(GameEngine.areAdjacent(0, 1) && GameEngine.areAdjacent(0, 5) && GameEngine.areAdjacent(0, 6))
+    @Test func adjacencyIsFourNeighbour() {
+        #expect([7, 11, 13, 17].allSatisfy { GameEngine.areAdjacent(12, $0) })
+        #expect([6, 8, 16, 18].allSatisfy { !GameEngine.areAdjacent(12, $0) }) // diagonals
         #expect(!GameEngine.areAdjacent(4, 5)) // row wrap
         #expect(!GameEngine.areAdjacent(0, 2) && !GameEngine.areAdjacent(0, 10) && !GameEngine.areAdjacent(3, 3))
         #expect(!GameEngine.areAdjacent(24, 25))
@@ -171,23 +194,27 @@ struct GameEngineTests {
 
     // MARK: Hints
 
-    @Test func hintHighlightsTheNextTileWithoutPlacingIt() {
+    @Test func everyHintRevealsOneMoreLetter() {
         engine.start(mode: .freeplay)
         let path = answerTiles()
-        engine.tapTile(at: path[0])
         engine.hint()
-        #expect(engine.userWord == "L____")
-        #expect(engine.hintedTile == path[1])
-        #expect(events.last == .hintShown(tile: path[1], spent: true))
-        #expect(engine.hintsLeft == 1)
-        #expect(engine.hintsUsedThisWord == 1)
-        // Asking again with the same highlight pulses it without spending.
+        #expect(engine.selectedPath == Array(path.prefix(1)))
+        #expect(events.last == .hintShown(tile: path[0]))
         engine.hint()
-        #expect(events.last == .hintShown(tile: path[1], spent: false))
-        #expect(engine.hintsLeft == 1)
-        // Selecting the highlighted tile clears the highlight.
-        engine.extendPath(to: path[1])
-        #expect(engine.hintedTile == nil)
+        #expect(engine.selectedPath == Array(path.prefix(2)))
+        #expect(events.last == .hintShown(tile: path[1]))
+        #expect(engine.hintsUsedThisWord == 2 && engine.hintsLeft == 0)
+    }
+
+    @Test func aHintCanFinishTheWord() {
+        engine.start(mode: .timed(minutes: 2))
+        for index in answerTiles().dropLast() { engine.tapTile(at: index) }
+        engine.hint()
+        #expect(engine.score == 1)
+        #expect(outcomes.last?.stars == 2)
+        #expect(events.contains(.penalty(seconds: 5)))
+        #expect(engine.guessWord.word == "beat" && engine.slots.isEmpty)
+        engine.timer.stop()
     }
 
     @Test func hintRemovesWrongLettersAndAppliesPenaltyInTimedGames() {
@@ -195,32 +222,46 @@ struct GameEngineTests {
         let wrong = engine.tiles.indices.first { !engine.tiles[$0].isMain && engine.tiles[$0].letter != "L" }!
         engine.tapTile(at: wrong)
         engine.hint()
-        #expect(engine.userWord == "_____")
-        #expect(engine.hintedTile == answerTiles()[0])
+        #expect(engine.selectedPath == [answerTiles()[0]])
         #expect(events.contains(.penalty(seconds: 5)))
         engine.timer.tick()
         #expect(engine.secondsLeft == 120 - 6)
         engine.timer.stop()
     }
 
-    @Test func hintsWorkWithRepeatedLetters() {
-        // "level" repeats L and E; the hint must point at a tile that can still finish the word.
-        engine.start(mode: .freeplay)
-        let path = answerTiles()
-        engine.tapTile(at: path[4]) // second L in first place: right letter, other tile
-        engine.hint()
-        let hinted = try! #require(engine.hintedTile)
-        #expect(engine.tiles[hinted].letter == "E")
-        #expect(engine.userWord == "L____")
+    @Test func hintsAlwaysLeadToTheWord() {
+        // "level" repeats L and E: whatever the player selected, following hints must finish the word.
+        for start in 0..<25 {
+            let data = FakeData(["level", "beat"])
+            let engine = GameEngine(
+                data: data, hints: HintPolicy(defaults: defaults, isPro: { true }),
+                timer: GameTimer(tickInterval: .seconds(3600)), isPro: { true },
+                makeBoard: { target, noise, language, size in
+                    WordFitter.makeBoard(target: target, noise: noise, language: language, gridSize: size,
+                                         rng: SplitMix64(seed: UInt64(start)))
+                })
+            engine.start(mode: .freeplay)
+            engine.tapTile(at: start)
+            for _ in 0..<3 { // the allowance of a 5-letter word
+                engine.hint()
+                #expect(canFinish(engine, from: engine.selectedPath), "dead end, start \(start)")
+            }
+        }
+    }
+
+    private func canFinish(_ engine: GameEngine, from path: [Int]) -> Bool {
+        let word = Array(engine.guessWord.word.uppercased()).map(String.init)
+        guard path.count < word.count else { return true }
+        return engine.tiles.indices.contains { next in
+            engine.tiles[next].letter == word[path.count] && !path.contains(next)
+                && GameEngine.areAdjacent(path[path.count - 1], next) && canFinish(engine, from: path + [next])
+        }
     }
 
     @Test func perWordLimitShowsTheSmallToast() {
         engine.start(mode: .freeplay)
-        let path = answerTiles()
         engine.hint()
-        engine.tapTile(at: path[0])
         engine.hint()
-        engine.tapTile(at: path[1])
         engine.hint()
         #expect(events.last == .hintsExhausted(daily: false))
         #expect(engine.hintsUsedThisWord == 2)
@@ -233,7 +274,7 @@ struct GameEngineTests {
         #expect(engine.hintsLeft == 0)
         engine.hint()
         #expect(events.last == .hintsExhausted(daily: true))
-        #expect(engine.hintedTile == nil)
+        #expect(engine.slots.isEmpty)
     }
 
     @Test func freeplayHintsHaveNoPenalty() {

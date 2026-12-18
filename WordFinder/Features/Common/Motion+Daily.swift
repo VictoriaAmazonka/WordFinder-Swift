@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Daily Challenge motion (Phase 7), per the Motion table's "Streak / Daily" row: the streak flame on Home
 /// flickers, and a finished day's dot fills with a ring burst on the Daily screen. The share card's blocks fill
-/// in one after another. Haptics in the views: `success()` with the ring burst, `tap()` elsewhere.
+/// in one after another.
 /// Reduce Motion: the flame stays still, the dot fades to filled with no ring, the blocks appear at once.
 extension Motion {
     /// The day dot filling (scale 0.6 → 1 with a little overshoot).

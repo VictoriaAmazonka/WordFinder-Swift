@@ -44,7 +44,6 @@ struct NicknameSheet: View {
                 .disabled(cleaned.isEmpty || problem != nil || isSaving)
                 .padding(.top, 20)
             Button(L10n.nicknameLater) {
-                app.feedback.tap()
                 onDone()
             }
             .buttonStyle(GhostButtonStyle(textStyle: .calloutStrong))
@@ -101,14 +100,12 @@ struct NicknameSheet: View {
                 Spacer()
                 IconCircleButton(systemImage: "shuffle", accessibilityLabel: L10n.nicknameMoreIdeas,
                                  size: 36, iconSize: 15, fill: Ink.surfaceRaised) {
-                    app.feedback.tap()
                     shuffle()
                 }
             }
             ChipFlowLayout(spacing: 8) {
                 ForEach(ideas, id: \.self) { idea in
                     Button {
-                        app.feedback.select()
                         text = idea
                     } label: {
                         Chip(idea, style: idea == cleaned ? .streak : .muted)
@@ -137,14 +134,11 @@ struct NicknameSheet: View {
             do {
                 if let found = try await app.leaderboard.saveNickname(text) {
                     problem = found
-                    app.feedback.fail()
                 } else {
-                    app.feedback.success()
                     onDone()
                 }
             } catch {
                 errorText = L10n.nicknameSaveFailed
-                app.feedback.fail()
             }
         }
     }

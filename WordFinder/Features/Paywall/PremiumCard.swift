@@ -32,7 +32,6 @@ struct PremiumCard: View {
                 .padding(.bottom, 16)
 
             Button(store.displayPrice.map(L10n.unlockPremium(price:)) ?? L10n.unlockPremium) {
-                app.feedback.tap()
                 isShowingPaywall = true
             }
             .buttonStyle(.premium)
@@ -74,7 +73,6 @@ struct RestoreButton: View {
         let store = app.store
         VStack(spacing: 2) {
             Button(L10n.restorePurchase) {
-                app.feedback.tap()
                 Task { await store.restore() }
             }
             .buttonStyle(GhostButtonStyle(color: Ink.textMuted, textStyle: .calloutStrong))

@@ -76,7 +76,6 @@ struct PaywallView: View {
         }
         .onChange(of: app.store.isPro) { _, isPro in
             guard isPro else { return }
-            app.feedback.success()
             Task {
                 try? await Task.sleep(for: .seconds(1.2))
                 dismiss()
@@ -153,7 +152,6 @@ struct PaywallView: View {
                     .padding(.bottom, 12)
 
                 Button {
-                    app.feedback.tap()
                     Task { await store.purchase(source: source) }
                 } label: {
                     buyLabel
@@ -212,7 +210,6 @@ struct PaywallView: View {
         let style = GhostButtonStyle(color: Ink.textSecondary, textStyle: .footnote, fullWidth: false)
         return HStack(spacing: 4) {
             Button(L10n.restorePurchase) {
-                app.feedback.tap()
                 Task { await store.restore() }
             }
             .buttonStyle(style)
@@ -243,14 +240,12 @@ enum PaywallLinks {
 // MARK: - Header tiles
 
 /// Gold "BUY" over ember "ONCE" letter tiles, 44 pt, radius 12, gap 6; second row indented by one tile.
-/// The tiles assemble one by one on appear with a selection haptic each (`Motion+Paywall`);
-/// with Reduce Motion they fade in together with a single haptic.
+/// The tiles assemble one by one on appear (`Motion+Paywall`);
+/// with Reduce Motion they fade in together.
 private struct PaywallTilesHeader: View {
     private let size: CGFloat = 44
     private let gap: CGFloat = 6
 
-    @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isAssembled = false
 
     var body: some View {
@@ -262,7 +257,7 @@ private struct PaywallTilesHeader: View {
                 .padding(.leading, size + gap)
         }
         .accessibilityHidden(true)
-        .task { await assemble(tileCount: top.count + bottom.count) }
+        .onAppear { isAssembled = true }
     }
 
     private func row(_ letters: [Character], startIndex: Int, fill: Color, foreground: Color) -> some View {
@@ -275,24 +270,6 @@ private struct PaywallTilesHeader: View {
                     .background(fill, in: RoundedRectangle(cornerRadius: Ink.Radius.tileSmall, style: .continuous))
                     .paywallAssemble(index: startIndex + offset, isAssembled: isAssembled)
             }
-        }
-    }
-
-    private func assemble(tileCount: Int) async {
-        guard !isAssembled else { return }
-        isAssembled = true
-        if reduceMotion {
-            app.feedback.selectionTick()
-            return
-        }
-        // One tick as each tile lands (about two thirds into its spring).
-        var elapsed = 0.0
-        for index in 0..<tileCount {
-            let landing = Motion.paywallTileDelay(index: index) + 0.2
-            try? await Task.sleep(for: .seconds(landing - elapsed))
-            if Task.isCancelled { return }
-            elapsed = landing
-            app.feedback.selectionTick()
         }
     }
 }

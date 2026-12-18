@@ -13,24 +13,20 @@ struct HomeView: View {
                 header
                 if let newWords = app.remoteContent.bannerCounts[app.settings.language] {
                     NewWordsBanner(count: newWords, isPro: app.store.isPro) {
-                        app.feedback.tap()
                         withAnimation(reduceMotion ? .easeOut(duration: Motion.fadeDuration) : Motion.banner) {
                             app.remoteContent.dismissBanner()
                         }
                     }
                     .padding(.top, 12)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                    .onAppear { app.feedback.soft() }
                 }
                 quickPlayHeader
                     .padding(.top, 24)
                 ClassicCard { mode in
-                    app.feedback.tap()
                     router.startGame(mode)
                 }
                 .padding(.top, 8)
                 ZenRow {
-                    app.feedback.tap()
                     router.startGame(.freeplay)
                 }
                 .padding(.top, 18)
@@ -61,14 +57,12 @@ struct HomeView: View {
             if app.leaderboard.isAvailable {
                 IconCircleButton(systemImage: "trophy", accessibilityLabel: L10n.leaderboardTitle,
                                  iconSize: 18, iconWeight: .medium) {
-                    app.feedback.tap()
                     let mode = LeaderboardMode(app.settings.lastMode) ?? .timed5
                     router.showLeaderboard(LeaderboardRequest(mode: mode, source: .home))
                 }
             }
             IconCircleButton(systemImage: "gearshape", accessibilityLabel: L10n.settings,
                              iconSize: 19, iconWeight: .medium) {
-                app.feedback.tap()
                 router.tab = .me
             }
         }
@@ -83,7 +77,6 @@ struct HomeView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Button(L10n.shellCategories) {
-                app.feedback.tap()
                 router.showCategories()
             }
             .buttonStyle(TextLinkButtonStyle(textStyle: .link))
@@ -344,13 +337,11 @@ private struct DailyRow: View {
     }
 
     private func showResult() {
-        app.feedback.tap()
         router.tab = .daily
     }
 
     /// Loads today's puzzle (published or bundled) and plays it; without one, the Daily tab explains.
     private func play() {
-        app.feedback.tap()
         isLoading = true
         Task {
             let today = app.daily.today

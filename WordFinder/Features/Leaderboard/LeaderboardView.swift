@@ -72,7 +72,6 @@ struct LeaderboardView: View {
             .frame(minHeight: 44, alignment: .leading)
             Spacer(minLength: 8)
             IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.leaderboardClose, iconWeight: .bold) {
-                app.feedback.tap()
                 dismiss()
             }
         }
@@ -80,7 +79,6 @@ struct LeaderboardView: View {
 
     private var nicknameLine: some View {
         Button {
-            app.feedback.tap()
             isPickingNickname = true
         } label: {
             HStack(spacing: 6) {
@@ -117,7 +115,6 @@ struct LeaderboardView: View {
                 .accessibilityLabel(L10n.leaderboardLanguage)
             }
         }
-        .onChange(of: board) { app.feedback.select() }
     }
 
     // MARK: - Content
@@ -180,7 +177,6 @@ struct LeaderboardView: View {
             }
             if retry {
                 Button(L10n.leaderboardRetry) {
-                    app.feedback.tap()
                     Task { await load() }
                 }
                 .buttonStyle(.secondary(systemImage: "arrow.clockwise"))
@@ -201,7 +197,6 @@ struct LeaderboardView: View {
     private var pinned: some View {
         if case .loaded(let page) = phase {
             PinnedStandingView(standing: page.me, nickname: app.leaderboard.nickname, minutes: mode.minutes) {
-                app.feedback.tap()
                 dismiss()
                 router.startGame(mode.gameMode)
             }
@@ -258,7 +253,6 @@ struct LeaderboardView: View {
         guard !Task.isCancelled else { return }
         withWFAnimation(Motion.leaderboardPinned, reduceMotion: reduceMotion) { phase = next }
         rowsShown = true
-        if case .loaded(let page) = next, page.me != nil, !quietly { app.feedback.soft() }
     }
 }
 

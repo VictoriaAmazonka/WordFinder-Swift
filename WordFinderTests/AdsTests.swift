@@ -817,11 +817,11 @@ struct AdsGameTests {
         let path = engine.answerPath
         engine.hint()
         #expect(recorder.events.last == .hintsExhausted(daily: true))
-        #expect(engine.hintedTile == nil)
+        #expect(engine.slots.isEmpty)
 
         engine.refillHintsFromVideo()
-        #expect(engine.hintedTile == path[0])
-        #expect(recorder.events.last == .hintShown(tile: path[0], spent: true))
+        #expect(engine.selectedPath == [path[0]])
+        #expect(recorder.events.last == .hintShown(tile: path[0]))
         #expect(engine.hintsUsedThisWord == 1)
         #expect(defaults.integer(forKey: "HintsLeftPerDay") == HintPolicy.freeDailyLimit - 1)
 
@@ -838,11 +838,8 @@ struct AdsGameTests {
         setDailyHints(2)
         let (engine, recorder) = makeEngine()
         engine.start(mode: .freeplay)
-        let path = engine.answerPath
         engine.hint()
-        engine.tapTile(at: path[0])
         engine.hint()
-        engine.tapTile(at: path[1])
         #expect(engine.hintsUsedThisWord == 2)
         engine.hint()
         #expect(recorder.events.last == .hintsExhausted(daily: false), "word limit toast, not the Out-of-hints sheet")
@@ -854,7 +851,7 @@ struct AdsGameTests {
         engine.start(mode: .freeplay)
         engine.endGame()
         engine.refillHintsFromVideo()
-        #expect(engine.hintedTile == nil)
+        #expect(engine.slots.isEmpty)
         #expect(defaults.integer(forKey: "HintsLeftPerDay") == 0)
     }
 
@@ -888,7 +885,7 @@ struct AdsGameTests {
         engine.tapTile(at: engine.answerPath[0])
         #expect(engine.slots.isEmpty)
         engine.hint()
-        #expect(engine.hintedTile == nil)
+        #expect(engine.slots.isEmpty)
         engine.skipWord()
         #expect(engine.guessWord.word == word)
 

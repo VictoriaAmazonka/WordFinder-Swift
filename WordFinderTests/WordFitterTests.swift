@@ -129,7 +129,7 @@ struct WordFitterTests {
     }
 
     /// The target is on the board as a path of neighbouring tiles that spells it in order
-    /// (the engine accepts 8-neighbour steps; the fitter lays out 4-neighbour ones).
+    /// (side by side, never diagonal: the only steps the engine accepts).
     static func isSolvable(_ board: [PlacedLetter], word: String, size: Int) -> Bool {
         guard board.count == size * size, board.allSatisfy({ !$0.character.isEmpty }) else { return false }
         let path = board.indices.filter { board[$0].isMain }.sorted { board[$0].letterIndex < board[$1].letterIndex }

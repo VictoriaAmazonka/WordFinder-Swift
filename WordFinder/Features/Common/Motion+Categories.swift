@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Categories & difficulty motion: the chosen category tile springs into its ember outline, the Start
 /// label rolls to the new choice, and a tapped locked option nudges its gold lock before the paywall
-/// opens. Each pairs with a haptic in the view (`select()` for a choice, `tap()` for a locked option).
+/// opens.
 /// Reduce Motion: the outline and label cross-fade, the lock does not move.
 extension Motion {
     /// A category tile becoming the selected one (background, outline, caption color).

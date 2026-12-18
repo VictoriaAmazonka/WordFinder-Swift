@@ -2,8 +2,7 @@ import SwiftUI
 
 /// Global rating motion (Phase 6). Rows rise in one after another when a board loads, the player's pinned row
 /// slides up from the bottom, rank numbers roll (`numericText`), and the Game over rank row pops in when the
-/// server answers. Haptics in the views: `select()` on a switcher change, `soft()` when the rank arrives,
-/// `success()` after a nickname is saved, `tap()` elsewhere. Reduce Motion: everything cross-fades, nothing moves.
+/// server answers. Reduce Motion: everything cross-fades, nothing moves.
 extension Motion {
     /// One row rising into place.
     static let leaderboardRow = Animation.spring(duration: 0.35, bounce: 0.2)

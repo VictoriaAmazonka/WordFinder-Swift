@@ -44,7 +44,6 @@ struct GameOverView: View {
                 HStack {
                     Spacer()
                     IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.gameOverClose, iconWeight: .bold) {
-                        app.feedback.tap()
                         leave(close)
                     }
                 }
@@ -95,7 +94,6 @@ struct GameOverView: View {
             }
         }) {
             TrackingExplainerSheet {
-                app.feedback.tap()
                 isShowingTrackingExplainer = false
             }
         }
@@ -109,7 +107,6 @@ struct GameOverView: View {
         #endif
         .wfSheet(isPresented: $isShowingNoWords) {
             NoWordsLeftSheet(isPro: isPro) {
-                app.feedback.tap()
                 isShowingNoWords = false
             }
         }
@@ -191,7 +188,6 @@ struct GameOverView: View {
                 }
                 if list.hiddenCount > 0 {
                     Button {
-                        app.feedback.tap()
                         withWFAnimation(Motion.wordsExpand, reduceMotion: reduceMotion) { isWordListExpanded = true }
                     } label: {
                         Chip(L10n.gameOverMoreWords(list.hiddenCount), style: .muted)
@@ -209,7 +205,6 @@ struct GameOverView: View {
 
     private var upsell: some View {
         Button {
-            app.feedback.tap()
             router.showPaywall(source: .gameOver)
         } label: {
             HStack(spacing: 12) {
@@ -240,7 +235,6 @@ struct GameOverView: View {
                 .frame(width: 120)
 
             Button(L10n.gameOverPlayAgainButton) {
-                app.feedback.tap()
                 let mode = playAgainMode
                 leave { router.startGame(mode) }
             }
@@ -267,12 +261,11 @@ struct GameOverView: View {
             }
         }
         .buttonStyle(style)
-        .simultaneousGesture(TapGesture().onEnded { app.feedback.tap() })
     }
 
     // MARK: - Celebration
 
-    /// Count-up → stamp + confetti + heavy haptic → automatic paywall (if the triggers ask for one).
+    /// Count-up → stamp + confetti → automatic paywall (if the triggers ask for one).
     /// Runs once per Game over; `.task` cancels it when the view goes away.
     private func celebrate() async {
         guard !hasCelebrated else { return }
@@ -293,11 +286,8 @@ struct GameOverView: View {
         guard !Task.isCancelled else { return }
 
         if result.isRecord {
-            app.feedback.heavy(withSound: true)
             withWFAnimation(Motion.badgeStamp, reduceMotion: reduceMotion) { isStamped = true }
             isConfettiBursting = true
-        } else {
-            app.feedback.haptic()
         }
 
         guard let paywallSource else { return }

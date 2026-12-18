@@ -26,7 +26,6 @@ struct OutOfHintsSheet: View {
                     .padding(.top, 12)
             }
             Button(L10n.outOfHintsKeepTrying) {
-                app.feedback.tap()
                 onKeepTrying()
             }
             .buttonStyle(SheetTextButtonStyle())
@@ -49,7 +48,6 @@ struct OutOfHintsSheet: View {
     /// "Watch a short video to refill your hints" (mockup: `surfaceRaised`, 52 pt, play icon in `textSecondary`).
     private var videoButton: some View {
         Button {
-            app.feedback.tap()
             isWatching = true
             app.ads.showRewarded(.outOfHints, onReward: onRewardedHint) { rewarded in
                 isWatching = false
@@ -115,7 +113,6 @@ struct OutOfHintsSheet: View {
             .padding(.bottom, 16)
 
             Button {
-                app.feedback.tap()
                 Task { await store.purchase(source: .outOfHints) }
             } label: {
                 if store.isWorking {

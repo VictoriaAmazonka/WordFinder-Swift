@@ -2124,36 +2124,19 @@
         }
       }
     },
-    "Game.Helper" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tap the letters · swipe left to undo"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Торкайтеся літер · проведіть ліворуч, щоб скасувати"
-          }
-        }
-      }
-    },
     "Game.HelperSwipe" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tap or swipe along the letters · swipe left to undo"
+            "value" : "Tap or swipe along the letters"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Торкайтеся літер або ведіть по них пальцем · свайп ліворуч скасовує"
+            "value" : "Торкайтеся літер або ведіть по них пальцем"
           }
         }
       }
@@ -2232,13 +2215,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Letter %@, next letter by hint"
+            "value" : "Letter %@, revealed by hint"
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Літера %@, наступна за підказкою"
+            "value" : "Літера %@, відкрита підказкою"
           }
         }
       }
@@ -3235,13 +3218,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tap the letters to form the word that matches the description."
+            "value" : "Connect the letters to form the word that matches the description. Each letter must be next to the last one: up, down, left or right."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Натисніть на літери, щоб утворити слово, яке відповідає опису."
+            "value" : "З’єднуйте літери, щоб утворити слово, яке відповідає опису. Кожна літера має бути поруч із попередньою: вгорі, внизу, ліворуч або праворуч."
           }
         }
       }

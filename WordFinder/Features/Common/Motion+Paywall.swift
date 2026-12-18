@@ -23,8 +23,8 @@ extension Motion {
     }
 }
 
-/// One "BUY ONCE" header tile that assembles into place after `Motion.paywallTileDelay(index:)`,
-/// with a selection haptic as it lands. Reduce Motion: a plain fade, one haptic for the whole header.
+/// One "BUY ONCE" header tile that assembles into place after `Motion.paywallTileDelay(index:)`.
+/// Reduce Motion: a plain fade.
 struct PaywallAssembleModifier: ViewModifier {
     let index: Int
     let isAssembled: Bool

@@ -3,7 +3,7 @@ import SwiftUI
 /// Game over (Phase 6): where this timed game puts the player this week. "Adding to the rating…" while
 /// `submitScore` runs, then "#12 this week · of 812 players · Rating ›" (opens the board), or a muted line when the
 /// server refused the result. Hidden for freeplay, a score of 0, Firebase off, offline, or another game's result.
-/// Pops in when the rank arrives (`Motion.leaderboardPinned`, soft haptic; Reduce Motion: fade).
+/// Pops in when the rank arrives (`Motion.leaderboardPinned`; Reduce Motion: fade).
 struct RatingRankRow: View {
     let result: GameResult
 
@@ -28,9 +28,6 @@ struct RatingRankRow: View {
             }
         }
         .wfAnimation(Motion.leaderboardPinned, value: app.leaderboard.latest?.state)
-        .onChange(of: app.leaderboard.latest?.weekStanding) { _, standing in
-            if standing != nil { app.feedback.soft() }
-        }
     }
 
     private var sending: some View {
@@ -48,7 +45,6 @@ struct RatingRankRow: View {
 
     private func ranked(_ standing: LeaderboardStanding, mode: LeaderboardMode) -> some View {
         Button {
-            app.feedback.tap()
             router.showLeaderboard(LeaderboardRequest(mode: mode, period: .week, source: .gameOver))
         } label: {
             HStack(spacing: 12) {

@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// Game screen (Game.dc.html): header with close, timer and score; timer bar; category chip and clue;
-/// answer slots; 5×5 letter grid with path line; Clear / Hint / Skip (or the solved banner).
+/// answer slots; 5×5 letter grid with path line; Back / Hint / Skip (or the solved banner).
 ///
 /// The engine is synchronous and never waits: this view animates from its state and events.
-/// A solved word is kept on screen as a `BoardSnapshot` for `Motion.correctHold` (green wave),
+/// A solved word is kept on screen as a `BoardSnapshot` for `Motion.correctHold(count:)` (green wave),
 /// while the engine has already loaded the next word; any touch on the grid ends the hold early.
 struct GameView: View {
     let mode: GameMode
@@ -44,6 +44,9 @@ struct GameView: View {
     @State private var shakes: CGFloat = 0
     @State private var wrongCount = 0
     @State private var hintCount = 0
+    /// The letter a hint just selected, while it is still shown as a hint.
+    @State private var revealedTile: Int?
+    @State private var revealTask: Task<Void, Never>?
     @State private var bounceCount = 0
     @State private var slotRowWidth: CGFloat = 342
 
@@ -99,15 +102,11 @@ struct GameView: View {
             app.sync.syncNow()
             router.showGameOver(result)
         }
-        .onChange(of: engine?.secondsLeft) { _, seconds in
-            guard let seconds, let engine, engine.mode.isTimed, !engine.isOver,
-                  seconds > 0, seconds <= Motion.timerTickSeconds else { return }
-            app.feedback.tick()
-        }
         .onDisappear {
             engine?.timer.stop()
             holdTask?.cancel()
             bannerTask?.cancel()
+            revealTask?.cancel()
             toastTask?.cancel()
         }
         .wfSheet(isPresented: $isAskingToExit, onDismiss: finishExitPrompt) {
@@ -115,11 +114,9 @@ struct GameView: View {
                 title: daily == nil ? L10n.exitGame : L10n.dailyExitTitle,
                 message: daily == nil ? L10n.gameExitMessage : L10n.dailyExitMessage,
                 onKeepPlaying: {
-                    app.feedback.tap()
                     isAskingToExit = false
                 },
                 onEnd: {
-                    app.feedback.tap()
                     isExitConfirmed = true
                     isAskingToExit = false
                 })
@@ -202,18 +199,6 @@ struct GameView: View {
         }
         .padding(.horizontal, Ink.Space.screenFocused)
         .frame(maxWidth: 500)
-        .contentShape(Rectangle())
-        .gesture(
-            // Swipe left (outside the grid, which has its own gesture) removes the last letter.
-            DragGesture(minimumDistance: 30).onEnded { value in
-                if value.translation.width < -60, abs(value.translation.height) < 50 {
-                    removeLastLetter(engine)
-                }
-            }
-        )
-        .onChange(of: shown.serial) {
-            app.feedback.haptic() // new word: light tick
-        }
     }
 
     private func header(_ engine: GameEngine) -> some View {
@@ -395,10 +380,15 @@ struct GameView: View {
 
     private func controls(_ engine: GameEngine) -> some View {
         HStack(spacing: 10) {
-            IconCircleButton(systemImage: "arrow.uturn.backward", accessibilityLabel: L10n.clearWord,
+            IconCircleButton(systemImage: "arrow.uturn.backward", accessibilityLabel: L10n.deleteLetter,
                              size: 56, iconSize: 22, shape: .rounded(Ink.Radius.buttonLarge)) {
-                clear(engine)
+                // Also runs when a long press is released; the answer is empty by then.
+                removeLastLetter(engine)
             }
+            .simultaneousGesture(LongPressGesture(minimumDuration: Motion.clearPressDuration).onEnded { _ in
+                clear(engine)
+            })
+            .accessibilityAction(named: L10n.clearWord) { clear(engine) }
 
             // Longer labels ("Підказка") drop the bulb before they would truncate or wrap mid-word.
             ViewThatFits(in: .horizontal) {
@@ -463,7 +453,7 @@ struct GameView: View {
     private func live(_ engine: GameEngine) -> DisplayedWord {
         let word = engine.guessWord
         let count = word.word.count
-        var slots = engine.slots.map { $0.map { engine.tiles[$0].letter } ?? "" }
+        var slots = engine.slots.map { engine.tiles[$0].letter }
         if slots.count < count { slots += Array(repeating: "", count: count - slots.count) }
         return DisplayedWord(
             serial: engine.wordSerial,
@@ -472,7 +462,7 @@ struct GameView: View {
             slots: Array(slots.prefix(count)),
             isSolved: false,
             board: BoardSnapshot(serial: engine.wordSerial, letters: engine.tiles.map(\.letter),
-                                 path: engine.selectedPath, hinted: engine.hintedTile))
+                                 path: engine.selectedPath, hinted: revealedTile))
     }
 
     private func answerText(_ shown: DisplayedWord) -> String {
@@ -491,48 +481,38 @@ struct GameView: View {
     // MARK: - Player actions (all synchronous; the engine never blocks)
 
     private func tap(_ index: Int, _ engine: GameEngine) {
-        let before = engine.selectedPath.count
-        withWFAnimation(Motion.tilePop, reduceMotion: reduceMotion) { engine.tapTile(at: index) }
-        selectionFeedback(before: before, engine)
+        touchLetter(engine) { engine.tapTile(at: index) }
     }
 
     private func enter(_ index: Int, _ engine: GameEngine) {
-        let before = engine.selectedPath.count
-        withWFAnimation(Motion.tilePop, reduceMotion: reduceMotion) { engine.extendPath(to: index) }
-        selectionFeedback(before: before, engine)
+        touchLetter(engine) { engine.extendPath(to: index) }
     }
 
-    private func selectionFeedback(before: Int, _ engine: GameEngine) {
-        // A solved word already played the success feedback (the path is then the next word's, empty).
+    /// Letters are the only thing in the app with haptic and sound, and only when the answer changed.
+    private func touchLetter(_ engine: GameEngine, _ action: () -> Void) {
+        // Solved earlier in the same swipe: the engine is already on the next word.
         guard held == nil else { return }
-        let after = engine.selectedPath.count
-        if after > before {
-            app.feedback.select()
-        } else if after < before {
-            app.feedback.selectionTick()
-        }
+        let before = engine.selectedPath
+        withWFAnimation(Motion.tilePop, reduceMotion: reduceMotion, action)
+        if held != nil || engine.selectedPath != before { app.feedback.letterTap() }
     }
 
     private func removeLastLetter(_ engine: GameEngine) {
         guard held == nil, !engine.selectedPath.isEmpty else { return }
-        app.feedback.haptic()
         withWFAnimation(Motion.undo, reduceMotion: reduceMotion) { engine.removeLastLetter() }
     }
 
     private func clear(_ engine: GameEngine) {
-        app.feedback.tap()
         endHold()
         withWFAnimation(Motion.undo, reduceMotion: reduceMotion) { engine.clearAnswer() }
     }
 
     private func hint(_ engine: GameEngine) {
-        app.feedback.tap()
         endHold()
         engine.hint()
     }
 
     private func skip(_ engine: GameEngine) {
-        app.feedback.tap()
         endHold()
         withWFAnimation(Motion.skip, reduceMotion: reduceMotion) { engine.skipWord() }
     }
@@ -542,7 +522,7 @@ struct GameView: View {
     private func handle(_ event: GameEvent, _ engine: GameEngine) {
         switch event {
         case .correctWord(let outcome):
-            app.feedback.success()
+            endReveal()
             // Read before the engine loads the next word (events are sent first).
             var solved = live(engine)
             solved.isSolved = true
@@ -556,7 +536,7 @@ struct GameView: View {
             withWFAnimation(Motion.banner, reduceMotion: reduceMotion) { banner = outcome }
             holdTask?.cancel()
             holdTask = Task {
-                try? await Task.sleep(for: .seconds(Motion.correctHold))
+                try? await Task.sleep(for: .seconds(Motion.correctHold(count: outcome.path.count)))
                 guard !Task.isCancelled else { return }
                 endHold()
             }
@@ -567,19 +547,17 @@ struct GameView: View {
                 hideBanner()
             }
         case .wrongWord:
-            app.feedback.fail()
             wrongCount += 1
             withAnimation(Motion.shake) { shakes += 1 }
         case .wordSkipped(let outcome):
+            endReveal()
             boardMotion = .slide
             showToast(.answer(outcome.word.uppercased()))
-        case .hintShown:
-            app.feedback.soft()
-            hintCount += 1
+        case .hintShown(let tile):
+            showHint(tile)
         case .penalty:
             showPenalty()
         case .timeUp(let best):
-            app.feedback.haptic()
             engine.timer.pause(.dialog) // the "+30 s" clock stays still under the offer and the video
             extraTimeOffer = ExtraTimeOffer(score: engine.score, best: best)
         case .hintsExhausted(let daily):
@@ -587,7 +565,6 @@ struct GameView: View {
             if daily && !app.store.isPro {
                 presentOutOfHints(engine)
             } else {
-                app.feedback.fail()
                 showToast(.noHintsForWord)
             }
         }
@@ -604,6 +581,23 @@ struct GameView: View {
             try? await Task.sleep(for: .milliseconds(100))
             if held == nil { boardMotion = .slide }
         }
+    }
+
+    /// Shows the revealed letter as a hint, then as a selected letter. Another hint moves straight on.
+    private func showHint(_ tile: Int) {
+        hintCount += 1
+        revealedTile = tile
+        revealTask?.cancel()
+        revealTask = Task {
+            try? await Task.sleep(for: .seconds(Motion.hintReveal))
+            guard !Task.isCancelled else { return }
+            revealedTile = nil
+        }
+    }
+
+    private func endReveal() {
+        revealTask?.cancel()
+        revealedTile = nil
     }
 
     private func hideBanner() {
@@ -644,7 +638,6 @@ struct GameView: View {
     }
 
     private func presentOutOfHints(_ engine: GameEngine) {
-        app.feedback.soft()
         engine.timer.pause(.dialog)
         app.analytics.track(.paywallShown(source: .outOfHints))
         isShowingOutOfHints = true
@@ -723,7 +716,6 @@ struct GameView: View {
 
     private func askToExit() {
         guard engine != nil else { return }
-        app.feedback.tap()
         engine?.timer.pause(.dialog)
         isExitConfirmed = false
         isAskingToExit = true

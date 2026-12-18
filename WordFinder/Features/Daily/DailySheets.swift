@@ -24,7 +24,6 @@ struct DailyArchiveView: View {
                 }
                 Spacer(minLength: 8)
                 IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.dailyArchiveClose, iconWeight: .bold) {
-                    app.feedback.tap()
                     dismiss()
                 }
             }
@@ -77,7 +76,6 @@ struct DailyBoardView: View {
                         .foregroundStyle(Ink.textMuted)
                     if app.leaderboard.isAvailable {
                         Button {
-                            app.feedback.tap()
                             isPickingNickname = true
                         } label: {
                             HStack(spacing: 6) {
@@ -98,7 +96,6 @@ struct DailyBoardView: View {
                 }
                 Spacer(minLength: 8)
                 IconCircleButton(systemImage: "xmark", accessibilityLabel: L10n.leaderboardClose, iconWeight: .bold) {
-                    app.feedback.tap()
                     dismiss()
                 }
             }
@@ -175,7 +172,6 @@ struct DailyBoardView: View {
             }
             if retry {
                 Button(L10n.leaderboardRetry) {
-                    app.feedback.tap()
                     Task { await load() }
                 }
                 .buttonStyle(.secondary(systemImage: "arrow.clockwise"))
@@ -252,6 +248,5 @@ struct DailyBoardView: View {
         guard !Task.isCancelled else { return }
         withWFAnimation(Motion.leaderboardPinned, reduceMotion: reduceMotion) { phase = next }
         rowsShown = true
-        if case .loaded(let page) = next, page.me != nil, !quietly { app.feedback.soft() }
     }
 }

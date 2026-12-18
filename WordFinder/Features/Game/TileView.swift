@@ -6,7 +6,7 @@ import SwiftUI
 struct GameTile: View {
     let letter: String
     let state: LetterTileState
-    /// Delay before turning green, by the tile's place in the solved path.
+    /// Delay before the green flip starts, by the tile's place in the solved path.
     var waveDelay: Double = 0
     /// Drop-in delay for a new word, `nil` for no drop (skip slides the whole grid instead).
     var dropDelay: Double?
@@ -21,7 +21,7 @@ struct GameTile: View {
     @State private var flashes = 0
 
     var body: some View {
-        LetterTile(letter: letter, state: state, stateDelay: state == .solved ? waveDelay : 0)
+        LetterTile(letter: letter, state: state, solvedDelay: waveDelay + Motion.flipInDuration)
             .flash(trigger: flashes, cornerRadius: Ink.Radius.tile)
             .glowPulse(trigger: glows, color: Ink.teal, cornerRadius: Ink.Radius.tile)
             .tilePop(trigger: pops)

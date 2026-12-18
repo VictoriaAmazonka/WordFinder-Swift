@@ -73,7 +73,6 @@ struct CategoriesView: View {
         HStack(spacing: 12) {
             IconCircleButton(systemImage: "chevron.left", accessibilityLabel: L10n.back,
                              iconWeight: .bold) {
-                app.feedback.tap()
                 router.pop()
             }
             Text(L10n.categoriesTitle)
@@ -188,7 +187,6 @@ struct CategoriesView: View {
 
     private var startButton: some View {
         Button {
-            app.feedback.tap()
             router.startGame(app.settings.lastMode)
         } label: {
             Text(startLabel)
@@ -208,19 +206,16 @@ struct CategoriesView: View {
 
     private func choose(difficulty: Complexity) {
         guard difficulty != setup.difficulty else { return }
-        app.feedback.select()
         app.settings.gameSetup = with { $0.difficulty = difficulty }
     }
 
     private func choose(grid: GridSize) {
         guard grid != setup.grid else { return }
-        app.feedback.select()
         app.settings.gameSetup = with { $0.grid = grid }
     }
 
     private func choose(categoryId: Int?) {
         guard categoryId != setup.categoryId else { return }
-        app.feedback.select()
         app.settings.gameSetup = with { $0.categoryId = categoryId }
     }
 
@@ -232,7 +227,6 @@ struct CategoriesView: View {
     }
 
     private func lockedTap(_ option: LockedOption, nudgeKey: String? = nil) {
-        app.feedback.tap()
         if let nudgeKey { nudges[nudgeKey, default: 0] += 1 }
         app.analytics.track(.lockedOptionTapped(option))
         guard let source = app.paywallTriggers.lockedContent(option.paywallSource) else { return }

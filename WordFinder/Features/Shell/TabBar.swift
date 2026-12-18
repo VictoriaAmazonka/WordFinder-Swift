@@ -7,7 +7,6 @@ struct WFTabBar: View {
     @Binding var selection: AppTab
     var onReselect: (AppTab) -> Void = { _ in }
 
-    @Environment(AppModel.self) private var app
     /// Phones without a home indicator have no area below the bar for the labels to extend into.
     @State private var hasHomeIndicator = true
 
@@ -36,7 +35,6 @@ struct WFTabBar: View {
             if isSelected {
                 onReselect(tab)
             } else {
-                app.feedback.tap()
                 selection = tab
             }
         } label: {

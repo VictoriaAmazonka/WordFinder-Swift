@@ -77,6 +77,8 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
 
 - `GameEngine` is synchronous and UI-free: state changes at once, `onEvent` fires synchronously, views animate from state.
   The game never imports the ad SDK (views call `app.ads`).
+- The answer is one connected path: each letter is beside the last one (up, down, left, right), never diagonal, no gaps.
+  Back removes the last letter, holding it clears all. Each Hint press selects the next right letter.
 - Free: 5 hints a day, 2 per word, 200 words per language, 5 categories, the 5×5 grid, Easy and Medium.
   Premium: 5 hints per word with no daily limit, Hard, 4×4, 6×6, all categories, daily archive, streak freeze, no ads.
 - Automatic paywalls go through `PaywallTriggers` (never for Premium, at most one per session).
@@ -102,7 +104,8 @@ Play tab (newer, replaces Home there): https://claude.ai/artifact/RpVkZtY31fxgKh
 
 ### Motion (the game should always feel alive)
 - All timings live in `Features/Common/Motion.swift` and `Motion+<Area>.swift`, never inline in views.
-- Every animation pairs with a haptic and/or sound (`FeedbackService`) and has a calm Reduce Motion fallback.
+- Haptic and sound (the system keyboard click) only when a letter is touched (`FeedbackService.letterTap`):
+  buttons, events and other screens are silent. Every animation has a calm Reduce Motion fallback.
 - Animations never block input; none in the game loop is longer than 0.6 s. Target 60 fps on an iPhone 12.
 
 ## Status

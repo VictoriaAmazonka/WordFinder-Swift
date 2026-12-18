@@ -149,7 +149,6 @@ struct DailyView: View {
         }
         .buttonStyle(.primary(systemImage: "square.and.arrow.up"))
         .simultaneousGesture(TapGesture().onEnded {
-            app.feedback.tap()
             app.analytics.track(.dailyShared(number: summary.result.number))
         })
     }
@@ -164,7 +163,6 @@ struct DailyView: View {
         case nil: L10n.dailyRatingOpen
         }
         return Button {
-            app.feedback.tap()
             isShowingBoard = true
         } label: {
             HStack(spacing: 12) {
@@ -319,7 +317,6 @@ struct DailyView: View {
     private func earlierRow(count: Int) -> some View {
         let isPro = app.store.isPro
         return Button {
-            app.feedback.tap()
             if let source = app.paywallTriggers.lockedContent(.dailyArchive) {
                 router.showPaywall(source: source)
             } else {
@@ -365,7 +362,7 @@ struct DailyView: View {
         }
     }
 
-    /// Today was just finished: after a short pause the dot fills with a ring burst (success haptic).
+    /// Today was just finished: after a short pause the dot fills with a ring burst.
     private func celebrateIfPending() {
         guard let day = daily.pendingCelebration, day == daily.today else { return }
         blocksShown = false
@@ -373,7 +370,6 @@ struct DailyView: View {
             try? await Task.sleep(for: .seconds(Motion.dailyBurstDelay))
             blocksShown = true
             burstDay = day
-            app.feedback.success()
             try? await Task.sleep(for: .seconds(Motion.dailyRingDuration))
             if daily.pendingCelebration == day { daily.pendingCelebration = nil }
         }
@@ -390,7 +386,6 @@ struct DailyView: View {
 
     private func play(_ number: Int, isArchive: Bool) {
         guard loadingDay == nil else { return }
-        app.feedback.tap()
         loadingDay = number
         failedDay = nil
         Task {
@@ -398,7 +393,6 @@ struct DailyView: View {
             loadingDay = nil
             guard let puzzle else {
                 failedDay = number
-                app.feedback.fail()
                 return
             }
             app.analytics.track(.dailyStarted(number: number, source: puzzle.source.rawValue, isArchive: isArchive))

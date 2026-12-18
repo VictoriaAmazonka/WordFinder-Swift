@@ -162,11 +162,11 @@ struct GameSetupTests {
     @Test func adjacencyFollowsTheBoardSize() {
         // 6×6: 5 is the end of the first row, 6 starts the second.
         #expect(!GameEngine.areAdjacent(5, 6, size: 6))
-        #expect(GameEngine.areAdjacent(5, 11, size: 6) && GameEngine.areAdjacent(0, 7, size: 6))
-        #expect(GameEngine.areAdjacent(35, 28, size: 6))
+        #expect(GameEngine.areAdjacent(5, 11, size: 6) && !GameEngine.areAdjacent(0, 7, size: 6))
+        #expect(GameEngine.areAdjacent(35, 29, size: 6))
         // 4×4: 3 and 4 are on different rows.
         #expect(!GameEngine.areAdjacent(3, 4, size: 4))
-        #expect(GameEngine.areAdjacent(3, 6, size: 4))
+        #expect(GameEngine.areAdjacent(3, 7, size: 4))
         #expect(!GameEngine.areAdjacent(15, 16, size: 4))
     }
 

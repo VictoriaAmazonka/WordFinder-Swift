@@ -9,6 +9,7 @@ struct BoardSnapshot: Equatable {
     var letters: [String]
     /// Selected tiles in answer order.
     var path: [Int]
+    /// The letter a hint just selected: drawn teal for a moment before it turns ember.
     var hinted: Int?
     /// The whole path is drawn green (correct word).
     var isSolved = false
@@ -16,9 +17,10 @@ struct BoardSnapshot: Equatable {
     func state(at index: Int) -> LetterTileState {
         if let order = path.firstIndex(of: index) {
             if isSolved { return .solved }
+            if index == hinted { return .hint }
             return order == path.count - 1 ? .current : .selected
         }
-        return index == hinted ? .hint : .idle
+        return .idle
     }
 }
 
@@ -26,8 +28,10 @@ struct BoardSnapshot: Equatable {
 /// (Game.dc.html: 332 pt, 60 pt tiles, gap 8); 4×4 uses 72 pt tiles (312 pt) and 6×6 uses 52 pt tiles
 /// with a 6 pt gap (342 pt, the full focused-screen width), so every tile stays above the 44 pt touch target.
 ///
-/// - touching an unselected tile selects it at once; lifting on a selected tile without moving removes it;
-/// - moving onto other tiles calls `onEnter` (the engine adds adjacent tiles, or backtracks).
+/// - touching an unselected tile selects it at once; lifting on a selected tile without moving removes it
+///   (and the letters after it);
+/// - moving onto other tiles calls `onEnter` (the engine adds neighbours, or backtracks). A swipe only counts
+///   from the end of the path: one that starts elsewhere waits until the finger reaches the last letter.
 struct GameBoard: View {
     let board: BoardSnapshot
     /// Tiles per side (4, 5 or 6).
@@ -58,9 +62,13 @@ struct GameBoard: View {
     }
 
     private struct Drag {
+        /// Identifies the touch: a cancelled gesture never ends, so the next one must not reuse its state.
+        var origin: CGPoint
+        var trail: SwipeTrail
         var start: Int?
         var startWasSelected = false
-        var last: Int?
+        /// The finger is drawing from the end of the path.
+        var isAttached = false
         var moved = false
         var isDead = false
     }
@@ -93,7 +101,7 @@ struct GameBoard: View {
         return GameTile(
             letter: letter,
             state: state,
-            waveDelay: Motion.waveDelay(index: order),
+            waveDelay: Motion.waveDelay(index: order, count: board.path.count),
             dropDelay: dropsIn ? Motion.newWordDelay(index: index, size: size) : nil,
             hintTrigger: hintTrigger,
             wrongTrigger: wrongTrigger)
@@ -123,6 +131,9 @@ struct GameBoard: View {
                 .stroke(Ink.onEmber.opacity(0.35), style: lineStyle)
             }
         }
+        // A solved word is all green: the line fades out.
+        .opacity(board.isSolved ? 0 : 1)
+        .wfAnimation(Motion.fade, value: board.isSolved)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -137,36 +148,13 @@ struct GameBoard: View {
     private func dragGesture(_ metrics: Metrics) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { value in
-                if drag == nil {
-                    guard isInteractive else {
-                        drag = Drag(isDead: true)
-                        onInactiveTouch()
-                        return
-                    }
-                    let start = metrics.index(at: value.startLocation, tight: false)
-                    let wasSelected = start.map { board.path.contains($0) } ?? false
-                    drag = Drag(start: start, startWasSelected: wasSelected, last: start)
-                    if let start, !wasSelected { onTap(start) }
-                }
-                guard var current = drag, !current.isDead else { return }
-                guard isInteractive else {
-                    // The word was solved mid-swipe: ignore the rest of this swipe.
-                    current.isDead = true
-                    drag = current
-                    finger = nil
-                    return
-                }
-                if let index = metrics.index(at: value.location, tight: true), index != current.last {
-                    current.last = index
-                    current.moved = true
-                    onEnter(index)
-                }
-                if current.moved || hypot(value.translation.width, value.translation.height) > 12 {
-                    finger = value.location
-                }
-                drag = current
+                if drag?.origin != value.startLocation { begin(value, metrics) }
+                follow(value)
             }
-            .onEnded { _ in
+            .onEnded { value in
+                // The last stretch of a fast swipe may only arrive with the end of the touch.
+                if drag?.origin != value.startLocation { begin(value, metrics) }
+                follow(value)
                 if let current = drag, !current.isDead, !current.moved, current.startWasSelected,
                    let start = current.start, isInteractive {
                     onTap(start)
@@ -174,6 +162,51 @@ struct GameBoard: View {
                 drag = nil
                 finger = nil
             }
+    }
+
+    private func begin(_ value: DragGesture.Value, _ metrics: Metrics) {
+        finger = nil
+        let trail = SwipeTrail(size: size, tileSide: metrics.side, gap: metrics.gap, start: value.startLocation)
+        var new = Drag(origin: value.startLocation, trail: trail, start: trail.tile)
+        guard isInteractive else {
+            new.isDead = true
+            drag = new
+            onInactiveTouch()
+            return
+        }
+        if let start = new.start {
+            new.startWasSelected = board.path.contains(start)
+            new.isAttached = board.path.last.map {
+                $0 == start || (!new.startWasSelected && GameEngine.areAdjacent($0, start, size: size))
+            } ?? true
+            if !new.startWasSelected { onTap(start) }
+        }
+        drag = new
+    }
+
+    private func follow(_ value: DragGesture.Value) {
+        guard var current = drag, !current.isDead else { return }
+        guard isInteractive else {
+            // The word was solved mid-swipe: ignore the rest of this swipe.
+            current.isDead = true
+            drag = current
+            finger = nil
+            return
+        }
+        for index in current.trail.move(to: value.location) {
+            current.moved = true
+            if current.isAttached {
+                onEnter(index)
+            } else {
+                // Nothing was added yet in this swipe, so `board` is up to date.
+                current.isAttached = index == board.path.last
+            }
+        }
+        if current.isAttached,
+           current.moved || hypot(value.translation.width, value.translation.height) > 12 {
+            finger = value.location
+        }
+        drag = current
     }
 
     /// Tile geometry for a board `width` points wide.
@@ -187,20 +220,6 @@ struct GameBoard: View {
         func center(_ index: Int) -> CGPoint {
             CGPoint(x: CGFloat(index % size) * pitch + side / 2,
                     y: CGFloat(index / size) * pitch + side / 2)
-        }
-
-        /// Tile under `point`. `tight` only counts the inner circle of a tile, so a diagonal swipe
-        /// doesn't clip the corners of its neighbours.
-        func index(at point: CGPoint, tight: Bool) -> Int? {
-            let column = Int(floor((point.x + gap / 2) / pitch))
-            let row = Int(floor((point.y + gap / 2) / pitch))
-            guard (0..<size).contains(column), (0..<size).contains(row) else { return nil }
-            let index = row * size + column
-            if tight {
-                let c = center(index)
-                guard hypot(point.x - c.x, point.y - c.y) <= side * 0.42 else { return nil }
-            }
-            return index
         }
     }
 }

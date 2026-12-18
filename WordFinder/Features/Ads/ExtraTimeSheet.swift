@@ -19,7 +19,6 @@ struct ExtraTimeSheet: View {
         VStack(spacing: 0) {
             header
             Button {
-                app.feedback.tap()
                 isWatching = true
                 app.ads.showRewarded(.extraTime, onReward: onExtraTime) { _ in
                     isWatching = false
@@ -43,7 +42,6 @@ struct ExtraTimeSheet: View {
                 .padding(.top, 10)
 
             Button(L10n.adsExtraTimeSeeResults) {
-                app.feedback.tap()
                 onClose()
             }
             .buttonStyle(SheetTextButtonStyle())

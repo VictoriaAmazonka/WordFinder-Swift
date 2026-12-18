@@ -81,7 +81,6 @@ struct MeView: View {
         .confirmationDialog(L10n.shellMeWordLanguage, isPresented: $isChoosingLanguage, titleVisibility: .visible) {
             ForEach(Language.allCases, id: \.self) { language in
                 Button(L10n.language(language)) {
-                    app.feedback.tap()
                     settings.language = language
                 }
             }
@@ -118,7 +117,6 @@ struct MeView: View {
                     goldInsetRow(L10n.shellMeProWords(proWords))
                 }
                 Button(app.store.displayPrice.map(L10n.unlockPremium(price:)) ?? L10n.unlockPremium) {
-                    app.feedback.tap()
                     router.showPaywall(source: .me)
                 }
                 .buttonStyle(.premium)
@@ -205,17 +203,14 @@ struct MeView: View {
         VStack(spacing: 6) {
             SettingsGroup {
                 SettingsValueRow(title: L10n.leaderboardMeOpen, value: "", showsSeparator: false) {
-                    app.feedback.tap()
                     let mode = LeaderboardMode(app.settings.lastMode) ?? .timed5
                     router.showLeaderboard(LeaderboardRequest(mode: mode, source: .me))
                 }
                 SettingsValueRow(title: L10n.leaderboardMeNickname,
                                  value: app.leaderboard.nickname ?? L10n.leaderboardMeNotSet) {
-                    app.feedback.tap()
                     isPickingNickname = true
                 }
                 SettingsActionRow(title: L10n.leaderboardDelete, isBusy: isDeleting) {
-                    app.feedback.tap()
                     isConfirmingDelete = true
                 }
             }
@@ -238,10 +233,8 @@ struct MeView: View {
             do {
                 try await app.leaderboard.deleteMyData()
                 deleteMessage = (L10n.leaderboardDeleted, false)
-                app.feedback.success()
             } catch {
                 deleteMessage = (L10n.leaderboardDeleteFailed, true)
-                app.feedback.fail()
             }
         }
     }
@@ -252,14 +245,12 @@ struct MeView: View {
         @Bindable var settings = settings
         return SettingsGroup {
             SettingsValueRow(title: L10n.shellMeWordLanguage, value: L10n.language(settings.language), showsSeparator: false) {
-                app.feedback.tap()
                 isChoosingLanguage = true
             }
             soonRow(L10n.shellMeThemeTiles)
             SettingsToggleRow(title: L10n.shellMeDailyReminder, isOn: reminderBinding)
             if app.daily.isReminderOn && app.daily.isNotificationDenied {
                 Button {
-                    app.feedback.tap()
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -278,12 +269,8 @@ struct MeView: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
             }
-            if app.feedback.isSoundAvailable {
-                SettingsToggleRow(title: L10n.shellMeSounds, isOn: $settings.click)
-                    .onChange(of: settings.click) { app.feedback.tap() }
-            }
+            SettingsToggleRow(title: L10n.shellMeSounds, isOn: $settings.click)
             SettingsToggleRow(title: L10n.shellMeHaptics, isOn: $settings.vibrate)
-                .onChange(of: settings.vibrate) { app.feedback.tap() }
             SettingsToggleRow(title: L10n.shellMeICloudSync, isOn: syncBinding)
             if app.sync.isEnabled && !app.sync.isAccountAvailable {
                 Text(L10n.meSyncNoAccount)
@@ -300,7 +287,6 @@ struct MeView: View {
     /// Me → iCloud sync (Phase 9): scores, streaks and word progress through iCloud; off keeps everything local.
     private var syncBinding: Binding<Bool> {
         Binding(get: { app.sync.isEnabled }, set: { isOn in
-            app.feedback.tap()
             app.sync.isEnabled = isOn
         })
     }
@@ -308,7 +294,6 @@ struct MeView: View {
     /// Me → Daily reminder: on asks for notification permission (if never asked) and schedules the reminders.
     private var reminderBinding: Binding<Bool> {
         Binding(get: { app.daily.isReminderOn }, set: { isOn in
-            app.feedback.tap()
             if isOn {
                 Task { await app.daily.enableReminders() }
             } else {
@@ -331,7 +316,6 @@ struct MeView: View {
         let store = app.store
         return VStack(spacing: 4) {
             Button(L10n.restorePurchase) {
-                app.feedback.tap()
                 Task { await store.restore() }
             }
             .buttonStyle(GhostButtonStyle(textStyle: .calloutStrong))

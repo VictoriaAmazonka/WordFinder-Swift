@@ -19,9 +19,8 @@ extension L10n {
     static var gameHint: String { game("Game.Hint", "Hint") }
     static func gameHintsLeft(_ count: Int) -> String { game("Game.HintsLeft", "Hints left for this word: %d", count) }
     static var gameSkip: String { game("Game.Skip", "Skip") }
-    static var gameHelper: String { game("Game.Helper", "Tap the letters · swipe left to undo") }
-    static var gameHelperSwipe: String { game("Game.HelperSwipe", "Tap or swipe along the letters · swipe left to undo") }
-    static func gameLetterHint(_ letter: String) -> String { game("Game.LetterHint", "Letter %@, next letter by hint", letter) }
+    static var gameHelperSwipe: String { game("Game.HelperSwipe", "Tap or swipe along the letters") }
+    static func gameLetterHint(_ letter: String) -> String { game("Game.LetterHint", "Letter %@, revealed by hint", letter) }
     static func gameSkippedAnswer(_ word: String) -> String { game("Game.SkippedAnswer", "Answer: %@", word) }
     /// Solved banner text before the stars: "LINGUIST · +1 word, no hints" / "LINGUIST · +1 word".
     static func gameSolvedBanner(word: String, hints: Int) -> String {

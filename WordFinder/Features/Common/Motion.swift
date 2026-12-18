@@ -22,18 +22,25 @@ enum Motion {
     static let skipDuration: Double = 0.3
     /// Delay between tiles when they flip green after a correct word.
     static let correctWaveStagger: Double = 0.04
-    /// How long the solved board stays on screen before the next word drops in (any touch ends it early).
-    static let correctHold: Double = 0.55
+    /// The last tile of the wave starts at most this late (long words flip with a shorter stagger).
+    static let correctWaveSpread: Double = 0.3
+    /// One tile's flip: closing until it is edge-on (it turns green there), then opening.
+    static let flipInDuration: Double = 0.1
+    static let flipOutDuration: Double = 0.15
+    /// How long the finished, all-green word stays on screen after the last tile has flipped.
+    static let solvedPause: Double = 0.35
+    /// Holding the back button this long clears the whole answer.
+    static let clearPressDuration: Double = 0.45
     /// How long the "WORD · +1 word ★★★" banner replaces the controls (tap ends it early).
     static let solvedBannerDuration: Double = 1.1
+    /// How long a letter revealed by a hint stays teal before it turns into a selected one.
+    static let hintReveal: Double = 0.5
     /// How long the "−5 s" chip stays next to the timer.
     static let penaltyChipVisible: Double = 1.0
     /// Small toasts over the grid ("No hints for this word", skipped answer).
     static let toastDuration: Double = 1.6
     /// The timer turns ember and pulses in the last seconds.
     static let timerWarningSeconds = 10
-    /// Tick haptic in the last seconds.
-    static let timerTickSeconds = 5
     /// Fade used instead of movement when Reduce Motion is on.
     static let fadeDuration: Double = 0.2
 
@@ -46,6 +53,8 @@ enum Motion {
     static let tilePopScale: CGFloat = 1.08
     /// Scale of the last selected tile while selected (mockup: 1.06).
     static let tileCurrentScale: CGFloat = 1.06
+    /// The change to green, hidden in the edge-on moment of the flip.
+    static let flipColor = Animation.linear(duration: 0.03)
     /// Path line `trim` animation.
     static let pathLine = Animation.easeOut(duration: pathLineDuration)
     /// Undo / clear.
@@ -82,8 +91,14 @@ enum Motion {
     }
 
     /// Delay for the step `index` of the correct-word wave (tiles turn green in path order).
-    static func waveDelay(index: Int) -> Double {
-        min(Double(index) * correctWaveStagger, maxDuration / 2)
+    static func waveDelay(index: Int, count: Int) -> Double {
+        Double(index) * min(correctWaveStagger, correctWaveSpread / Double(max(count - 1, 1)))
+    }
+
+    /// How long a solved board of `count` letters stays before the next word drops in (any touch ends it
+    /// early): the whole wave, then a pause with every tile green.
+    static func correctHold(count: Int) -> Double {
+        waveDelay(index: max(count - 1, 0), count: count) + flipInDuration + flipOutDuration + solvedPause
     }
 
     /// The animation to use given Reduce Motion: `animation` normally, a short fade (or nil) when reduced.
@@ -255,7 +270,8 @@ private struct KeyframeScale<T: Equatable & Sendable>: ViewModifier {
                 view.scaleEffect(scale)
             } keyframes: { _ in
                 CubicKeyframe(peak, duration: up)
-                SpringKeyframe(1, duration: down, spring: .snappy)
+                // Not a spring: one cut short by its duration would leave the view off scale.
+                CubicKeyframe(1, duration: down)
             }
         }
     }
@@ -272,7 +288,12 @@ private struct DropInModifier: ViewModifier {
             .opacity(isIn || !enabled ? 1 : 0)
             .offset(y: isIn || !enabled || reduceMotion ? 0 : -28)
             .onAppear {
-                guard enabled, !isIn else { return }
+                guard !isIn else { return }
+                guard enabled else {
+                    // Already in place. Without this, `enabled` turning true later would hide the tile.
+                    isIn = true
+                    return
+                }
                 let animation = reduceMotion ? Motion.fade.delay(delay / 2) : Motion.newWord.delay(delay)
                 withAnimation(animation) { isIn = true }
             }
@@ -292,10 +313,10 @@ private struct FlipWaveModifier: ViewModifier {
                 view.scaleEffect(x: xScale, y: 1)
             } keyframes: { _ in
                 // Turning green flips; leaving the solved state does nothing (peak 1).
-                let peak: CGFloat = isOn ? 0.15 : 1
+                let peak: CGFloat = isOn ? 0.05 : 1
                 LinearKeyframe(CGFloat(1), duration: max(delay, 0.001))
-                CubicKeyframe(peak, duration: 0.09)
-                SpringKeyframe(CGFloat(1), duration: 0.16, spring: .snappy)
+                CubicKeyframe(peak, duration: Motion.flipInDuration)
+                CubicKeyframe(CGFloat(1), duration: Motion.flipOutDuration)
             }
         }
     }

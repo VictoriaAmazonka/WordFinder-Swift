@@ -47,8 +47,8 @@ enum GameEvent: Equatable {
     case wrongWord
     /// The player skipped. Sent before the next word is loaded.
     case wordSkipped(WordOutcome)
-    /// A hint highlighted `tile` (`spent == false`: it was already highlighted, nothing was spent).
-    case hintShown(tile: Int, spent: Bool)
+    /// A hint revealed `tile`: it is already selected, the view shows it as a hint first.
+    case hintShown(tile: Int)
     /// Timed modes: a hint cost `seconds`.
     case penalty(seconds: Int)
     /// No hint was given. `daily`: the free daily allowance is used up (show the Out-of-hints sheet);
@@ -90,16 +90,14 @@ final class GameEngine {
     var gridSize: Int { setup.grid.side }
 
     private(set) var tiles: [Tile]
-    /// The player's answer as tile indices. `nil` is a gap left by removing a letter.
-    private(set) var slots: [Int?] = []
+    /// The player's answer as tile indices: always one connected path (each tile next to the one before it).
+    private(set) var slots: [Int] = []
     private(set) var guessWord: GameWord = .empty
     /// Increments with every new word (view identity for board transitions).
     private(set) var wordSerial = 0
     private(set) var score = 0
     private(set) var mode: GameMode = .freeplay
     private(set) var result: GameResult?
-    /// The tile highlighted by the last hint (teal dashed outline) until it is selected or the word changes.
-    private(set) var hintedTile: Int?
     /// Hints spent on the current word.
     private(set) var hintsUsedThisWord = 0
     /// Words finished this round (solved and skipped), in order.
@@ -171,14 +169,14 @@ final class GameEngine {
     /// Daily: index of the word on screen (0–4), or 5 once the round is over.
     var dailyWordIndex: Int { roundWords.count }
 
-    /// Selected tiles in answer order (gaps skipped). Used for the path line.
-    var selectedPath: [Int] { slots.compactMap { $0 } }
+    /// Selected tiles in answer order. Used for the path line.
+    var selectedPath: [Int] { slots }
 
     private var targetLetters: [String] { WordFitter<SystemRandomNumberGenerator>.letters(of: guessWord.word) }
 
     /// The answer with `_` for missing letters.
     var userWord: String {
-        var text = slots.map { $0.map { tiles[$0].letter } ?? "_" }.joined()
+        var text = slots.map { tiles[$0].letter }.joined()
         let missing = guessWord.word.count - slots.count
         if missing > 0 { text += String(repeating: "_", count: missing) }
         return text
@@ -193,10 +191,10 @@ final class GameEngine {
         tiles.indices.filter { tiles[$0].isMain }.sorted { tiles[$0].letterIndex < tiles[$1].letterIndex }
     }
 
-    /// 8-neighbour adjacency on the square grid.
+    /// Tiles side by side in a row or column (never diagonal) on the square grid.
     static func areAdjacent(_ a: Int, _ b: Int, size: Int = defaultGridSize) -> Bool {
         guard a != b, a >= 0, b >= 0, a < size * size, b < size * size else { return false }
-        return abs(a / size - b / size) <= 1 && abs(a % size - b % size) <= 1
+        return abs(a / size - b / size) + abs(a % size - b % size) == 1
     }
 
     // MARK: - Game flow
@@ -239,7 +237,6 @@ final class GameEngine {
         dealtIds.insert(word.id)
         guessWord = word
         slots = []
-        hintedTile = nil
         hintsUsedThisWord = 0
         isCurrentWordTouched = false
         let noise = data.randomWords(count: gridSize).map(\.word)
@@ -308,26 +305,27 @@ final class GameEngine {
 
     // MARK: - Player actions
 
-    /// Tap: selects the tile (fills the first gap or appends) or removes it, leaving a gap.
+    /// Tap: adds the tile if it is next to the last selected one (any tile can be the first). Tapping a
+    /// selected tile removes it and every letter after it, so the path never breaks apart.
     func tapTile(at index: Int) {
         guard isPlayable, tiles.indices.contains(index) else { return }
-        guard toggle(index) else { return }
-        checkAnswer()
+        if let position = slots.firstIndex(of: index) {
+            truncatePath(to: position)
+        } else if append(index) {
+            checkAnswer()
+        }
     }
 
-    /// Swipe: the finger entered `index`. Adds it if it is adjacent to the last selected tile;
+    /// Swipe: the finger entered `index`. Adds it if it is next to the last selected tile;
     /// moving back onto the previous tile of the path removes the last one. Returns true if the answer changed.
     @discardableResult
     func extendPath(to index: Int) -> Bool {
         guard isPlayable, tiles.indices.contains(index) else { return false }
-        let path = selectedPath
-        if path.last == index { return false }
-        if path.count >= 2, path[path.count - 2] == index, let last = path.last {
-            return toggle(last)
+        if slots.count >= 2, slots[slots.count - 2] == index {
+            truncatePath(to: slots.count - 1)
+            return true
         }
-        guard !tiles[index].isChecked else { return false }
-        if let last = path.last, !Self.areAdjacent(last, index, size: gridSize) { return false }
-        guard toggle(index) else { return false }
+        guard append(index) else { return false }
         checkAnswer()
         return true
     }
@@ -345,16 +343,10 @@ final class GameEngine {
         }
     }
 
-    /// Removes wrong letters and highlights the next correct tile (it is not placed for the player).
-    /// If that tile is already highlighted, it pulses again and nothing is spent.
+    /// Removes the letters that can't lead to the word and selects the next right one for the player
+    /// (it may finish the word). Every call that reveals a letter spends one hint.
     func hint() {
-        guard isPlayable else { return }
-        let position = firstEmptyPosition
-        if wrongLetterSlots().isEmpty, let hinted = hintedTile, !tiles[hinted].isChecked,
-           position < targetLetters.count, tiles[hinted].letter == targetLetters[position] {
-            onEvent?(.hintShown(tile: hinted, spent: false))
-            return
-        }
+        guard isPlayable, let (keep, next) = nextStep() else { return }
         switch hints.useHint() {
         case .wordLimit:
             onEvent?(.hintsExhausted(daily: false))
@@ -366,11 +358,10 @@ final class GameEngine {
             break
         }
         hintsUsedThisWord += 1
-        isCurrentWordTouched = true
-        wrongLetterSlots().forEach { toggle($0) }
-        guard let target = tileIndex(forPosition: firstEmptyPosition) else { return }
-        hintedTile = target
-        onEvent?(.hintShown(tile: target, spent: true))
+        truncatePath(to: keep)
+        guard append(next) else { return }
+        onEvent?(.hintShown(tile: next))
+        // Before the answer check: solving the last daily word ends the round and reads the clock.
         if daily != nil {
             penaltySeconds += hintPenaltySeconds
             onEvent?(.penalty(seconds: hintPenaltySeconds))
@@ -378,6 +369,7 @@ final class GameEngine {
             timer.addPenalty(seconds: hintPenaltySeconds)
             onEvent?(.penalty(seconds: hintPenaltySeconds))
         }
+        checkAnswer()
     }
 
     /// Skips to the next word at once; `.wordSkipped` carries the answer path so the view can show it.
@@ -394,14 +386,13 @@ final class GameEngine {
     }
 
     func removeLastLetter() {
-        guard isPlayable, let last = selectedPath.last else { return }
-        toggle(last)
+        guard isPlayable, !slots.isEmpty else { return }
+        truncatePath(to: slots.count - 1)
     }
 
     func clearAnswer() {
         guard isPlayable else { return }
-        for index in selectedPath.reversed() { toggle(index) }
-        slots = []
+        truncatePath(to: 0)
     }
 
     /// Re-reads the hint allowance (after a Premium purchase or a new day).
@@ -421,7 +412,6 @@ final class GameEngine {
         }
         guessWord = daily.words[index]
         slots = []
-        hintedTile = nil
         hintsUsedThisWord = 0
         isCurrentWordTouched = false
         tiles = daily.board(at: index).map(Tile.init)
@@ -453,26 +443,20 @@ final class GameEngine {
         return nil
     }
 
-    /// Adds or removes a tile from the answer. Returns false if nothing changed.
-    @discardableResult
-    private func toggle(_ index: Int) -> Bool {
-        if tiles[index].isChecked {
-            if let position = slots.firstIndex(of: index) { slots[position] = nil }
-            // Trailing gaps carry no information; dropping them keeps `slots` tidy.
-            while let last = slots.last, last == nil { slots.removeLast() }
-        } else if let gap = slots.firstIndex(where: { $0 == nil }) {
-            slots[gap] = index
-        } else if slots.count < guessWord.word.count {
-            slots.append(index)
-        } else {
-            return false
-        }
-        tiles[index].isChecked.toggle()
-        if tiles[index].isChecked {
-            isCurrentWordTouched = true
-            if hintedTile == index { hintedTile = nil }
-        }
+    /// Adds a free tile next to the end of the path. Returns false if it can't be added.
+    private func append(_ index: Int) -> Bool {
+        guard !tiles[index].isChecked, slots.count < guessWord.word.count else { return false }
+        if let last = slots.last, !Self.areAdjacent(last, index, size: gridSize) { return false }
+        slots.append(index)
+        tiles[index].isChecked = true
+        isCurrentWordTouched = true
         return true
+    }
+
+    /// Keeps the first `count` letters of the answer.
+    private func truncatePath(to count: Int) {
+        for index in slots.dropFirst(count) { tiles[index].isChecked = false }
+        slots = Array(slots.prefix(count))
     }
 
     private func checkAnswer() {
@@ -492,37 +476,32 @@ final class GameEngine {
         }
     }
 
-    /// After removing wrong letters the answer is a correct prefix, so this is its length.
-    private var firstEmptyPosition: Int {
-        slots.firstIndex(where: { $0 == nil }) ?? slots.count
-    }
-
-    /// Letters in the wrong place and everything after a gap.
-    private func wrongLetterSlots() -> [Int] {
+    /// The hint: how many letters of the answer can stay, and the tile to select after them. Letters stay
+    /// while the word can still be finished from them; with repeated letters a right letter on the wrong
+    /// tile can be a dead end.
+    private func nextStep() -> (keep: Int, next: Int)? {
         let target = targetLetters
-        var seenGap = false
-        var wrong: [Int] = []
-        for (position, slot) in slots.enumerated() {
-            guard let slot else { seenGap = true; continue }
-            if seenGap || position >= target.count || tiles[slot].letter != target[position] {
-                wrong.append(slot)
+        let matching = zip(slots, target).prefix { tiles[$0].letter == $1 }.count
+        for keep in stride(from: min(matching, target.count - 1), through: 0, by: -1) {
+            if let path = completion(of: Array(slots.prefix(keep)), target: target) {
+                return (keep, path[keep])
             }
         }
-        return wrong
+        return nil
     }
 
-    /// The best unused tile for a position: the word's own tile first, then a matching tile next to
-    /// the last selected one (so a swipe can continue), then any matching tile.
-    /// (The MAUI app always took the lowest unused letter index, which broke on repeated letters.)
-    private func tileIndex(forPosition position: Int) -> Int? {
-        let target = targetLetters
-        guard position < target.count else { return nil }
-        let letter = target[position]
-        let free = tiles.indices.filter { !tiles[$0].isChecked && tiles[$0].letter == letter }
-        let last = selectedPath.last
-        return free.first { tiles[$0].isMain && tiles[$0].letterIndex == position }
-            ?? free.first { candidate in last.map { Self.areAdjacent($0, candidate, size: gridSize) } ?? false }
-            ?? free.first { tiles[$0].isMain }
-            ?? free.first
+    /// `path` extended to spell the whole word, or nil if it can't be. Prefers the word's own tiles.
+    private func completion(of path: [Int], target: [String]) -> [Int]? {
+        let position = path.count
+        guard position < target.count else { return path }
+        let free = tiles.indices.filter { index in
+            tiles[index].letter == target[position] && !path.contains(index)
+                && (path.last.map { Self.areAdjacent($0, index, size: gridSize) } ?? true)
+        }
+        func isOwn(_ index: Int) -> Bool { tiles[index].isMain && tiles[index].letterIndex == position }
+        for next in free.filter(isOwn) + free.filter({ !isOwn($0) }) {
+            if let full = completion(of: path + [next], target: target) { return full }
+        }
+        return nil
     }
 }
