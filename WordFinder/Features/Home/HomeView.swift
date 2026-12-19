@@ -53,7 +53,8 @@ struct HomeView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack(spacing: 8) {
+        @Bindable var settings = app.settings
+        return HStack(spacing: 8) {
             Text("\(Text(verbatim: "Word"))\(Text(verbatim: "Finder").foregroundStyle(Ink.ember))")
                 .textStyle(.homeLogo)
                 .foregroundStyle(Ink.text)
@@ -62,6 +63,7 @@ struct HomeView: View {
                 .accessibilityLabel(Text(verbatim: "WordFinder"))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
+            LanguageFlagButton(selection: $settings.language)
             if app.leaderboard.isAvailable {
                 IconCircleButton(systemImage: "trophy", accessibilityLabel: L10n.leaderboardTitle,
                                  iconSize: 18, iconWeight: .medium) {

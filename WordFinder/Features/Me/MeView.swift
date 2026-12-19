@@ -14,7 +14,6 @@ struct MeView: View {
     @State private var allWords = 0
     @State private var proWords = 0
     @State private var newThisMonth = 0
-    @State private var isChoosingLanguage = false
     @State private var isPickingNickname = false
     @State private var isShowingHowToPlay = false
     @State private var isConfirmingDelete = false
@@ -253,16 +252,10 @@ struct MeView: View {
     private func settingsGroup(_ settings: AppSettings) -> some View {
         @Bindable var settings = settings
         return SettingsGroup {
-            SettingsValueRow(title: L10n.shellMeWordLanguage, value: L10n.language(settings.language), showsSeparator: false) {
-                isChoosingLanguage = true
-            }
-            // On the row: iPad shows the dialog as a popover that points at it.
-            .confirmationDialog(L10n.shellMeWordLanguage, isPresented: $isChoosingLanguage, titleVisibility: .visible) {
-                ForEach(Language.allCases, id: \.self) { language in
-                    Button(L10n.language(language)) {
-                        settings.language = language
-                    }
-                }
+            SettingsMenuRow(title: L10n.shellMeWordLanguage,
+                            value: "\(settings.language.flag)  \(L10n.language(settings.language))",
+                            accessibilityValue: L10n.language(settings.language), showsSeparator: false) {
+                LanguageMenuItems(selection: $settings.language)
             }
             soonRow(L10n.shellMeThemeTiles)
             SettingsToggleRow(title: L10n.shellMeDailyReminder, isOn: reminderBinding)

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Tab page motion: every time a tab opens, its sections fade in and rise a little, one after another.
 /// The page left behind resets at once (it is already hidden), so the entrance plays on each visit.
+/// Changing the word language plays it again on the open tab, except on Me.
 /// On top of that each tab has one signature move: Play's preview board finds its word, Daily's week dots fill
 /// one by one, the numbers on My words and Me count up.
 /// Pushed screens keep the system slide. Reduce Motion: the whole page fades in, nothing moves.
@@ -11,7 +12,7 @@ extension Motion {
     /// How far below its place a section starts.
     static let pageEntranceOffset: CGFloat = 16
     static let pageEntranceStagger: Double = 0.04
-    /// Wait on a tab's first visit, so its first layout is not part of the animation.
+    /// Wait on a tab's first visit or new content, so that layout is not part of the animation.
     static let pageFirstLayout: Double = 0.03
     /// Later sections start together with this one, so the page is settled in about half a second.
     static let pageEntranceLimit = 5
@@ -34,9 +35,10 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Marks a tab's page: its `pageEntrance` sections play each time `isActive` becomes true.
-    func tabPage(isActive: Bool) -> some View {
-        modifier(TabPageModifier(isActive: isActive))
+    /// Marks a tab's page: its `pageEntrance` sections play each time `isActive` becomes true
+    /// and, on the open tab, each time `content` (what the page is about: the word language) changes.
+    func tabPage(isActive: Bool, content: some Hashable & Sendable) -> some View {
+        modifier(TabPageModifier(isActive: isActive, contentID: content))
     }
 
     /// Day `index` of Daily's week popping in. A `isFilled` day pops over an empty dashed dot.
@@ -51,17 +53,20 @@ extension View {
     }
 }
 
-private struct TabPageModifier: ViewModifier {
+private struct TabPageModifier<ID: Hashable & Sendable>: ViewModifier {
     let isActive: Bool
-    /// The first visit creates the page: it is laid out and loads its data hidden, then enters.
-    @State private var hasAppeared = false
+    let contentID: ID
+    /// The content the page has been laid out with. On the first visit and after a change the page is
+    /// laid out and loads its data hidden, then enters.
+    @State private var readyID: ID?
 
     func body(content: Content) -> some View {
         content
-            .environment(\.isPageShown, isActive && hasAppeared)
-            .task {
+            .environment(\.isPageShown, isActive && readyID == contentID)
+            .task(id: contentID) {
                 try? await Task.sleep(for: .seconds(Motion.pageFirstLayout))
-                hasAppeared = true
+                guard !Task.isCancelled else { return }
+                readyID = contentID
             }
     }
 }

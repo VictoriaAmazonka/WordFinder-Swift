@@ -41,6 +41,42 @@ struct SettingsValueRow: View {
     }
 }
 
+/// Row with a drop-down ("Word language   English ⇅"): the trailing value opens a menu of choices beside it.
+struct SettingsMenuRow<Items: View>: View {
+    let title: String
+    let value: String
+    let accessibilityValue: String
+    var showsSeparator = true
+    @ViewBuilder var items: Items
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .textStyle(.rowTitle)
+                .foregroundStyle(Ink.text)
+                .accessibilityHidden(true) // the menu carries the title
+            Spacer(minLength: 8)
+            Menu {
+                items
+            } label: {
+                HStack(spacing: 8) {
+                    Text(value)
+                        .textStyle(.body)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Ink.textMuted)
+                .frame(minHeight: Ink.Size.minTouch)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressScale)
+            .accessibilityLabel(title)
+            .accessibilityValue(accessibilityValue)
+        }
+        .settingsRowLayout(showsSeparator: showsSeparator)
+    }
+}
+
 /// Row with a switch ("Sounds", "Haptics"). 48 pt, title 15/700, `InkToggleStyle`.
 struct SettingsToggleRow: View {
     let title: String

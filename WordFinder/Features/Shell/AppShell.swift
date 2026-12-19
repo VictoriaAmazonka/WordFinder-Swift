@@ -20,7 +20,8 @@ struct AppShell: View {
                     if visitedTabs.contains(tab) {
                         let isActive = router.tab == tab
                         tabContent(tab)
-                            .tabPage(isActive: isActive)
+                            // Me stays still: the language is one setting among others there.
+                            .tabPage(isActive: isActive, content: tab == .me ? nil : app.settings.language)
                             .opacity(isActive ? 1 : 0)
                             .allowsHitTesting(isActive)
                             .accessibilityHidden(!isActive)
