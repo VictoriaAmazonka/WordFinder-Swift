@@ -33,6 +33,7 @@ struct MeView: View {
                     .foregroundStyle(Ink.text)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
+                    .avoidsWindowControls()
                     .pageEntrance(0)
 
                 Group {
@@ -67,6 +68,7 @@ struct MeView: View {
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
+            .pageWidth()
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)
@@ -86,18 +88,6 @@ struct MeView: View {
         }
         .wfSheet(isPresented: $isPickingNickname) {
             NicknameSheet { isPickingNickname = false }
-        }
-        .confirmationDialog(L10n.leaderboardDeleteTitle, isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-            Button(L10n.leaderboardDeleteConfirm, role: .destructive, action: deleteRatingData)
-        } message: {
-            Text(L10n.leaderboardDeleteMessage)
-        }
-        .confirmationDialog(L10n.shellMeWordLanguage, isPresented: $isChoosingLanguage, titleVisibility: .visible) {
-            ForEach(Language.allCases, id: \.self) { language in
-                Button(L10n.language(language)) {
-                    settings.language = language
-                }
-            }
         }
     }
 
@@ -227,6 +217,11 @@ struct MeView: View {
                 SettingsActionRow(title: L10n.leaderboardDelete, isBusy: isDeleting) {
                     isConfirmingDelete = true
                 }
+                .confirmationDialog(L10n.leaderboardDeleteTitle, isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+                    Button(L10n.leaderboardDeleteConfirm, role: .destructive, action: deleteRatingData)
+                } message: {
+                    Text(L10n.leaderboardDeleteMessage)
+                }
             }
             if let deleteMessage {
                 Text(deleteMessage.text)
@@ -261,6 +256,14 @@ struct MeView: View {
             SettingsValueRow(title: L10n.shellMeWordLanguage, value: L10n.language(settings.language), showsSeparator: false) {
                 isChoosingLanguage = true
             }
+            // On the row: iPad shows the dialog as a popover that points at it.
+            .confirmationDialog(L10n.shellMeWordLanguage, isPresented: $isChoosingLanguage, titleVisibility: .visible) {
+                ForEach(Language.allCases, id: \.self) { language in
+                    Button(L10n.language(language)) {
+                        settings.language = language
+                    }
+                }
+            }
             soonRow(L10n.shellMeThemeTiles)
             SettingsToggleRow(title: L10n.shellMeDailyReminder, isOn: reminderBinding)
             if app.daily.isReminderOn && app.daily.isNotificationDenied {
@@ -284,7 +287,9 @@ struct MeView: View {
                 .accessibilityElement(children: .combine)
             }
             SettingsToggleRow(title: L10n.shellMeSounds, isOn: $settings.click)
-            SettingsToggleRow(title: L10n.shellMeHaptics, isOn: $settings.vibrate)
+            if UIDevice.current.userInterfaceIdiom != .pad { // no iPad can vibrate
+                SettingsToggleRow(title: L10n.shellMeHaptics, isOn: $settings.vibrate)
+            }
             SettingsToggleRow(title: L10n.shellMeICloudSync, isOn: syncBinding)
             if app.sync.isEnabled && !app.sync.isAccountAvailable {
                 Text(L10n.meSyncNoAccount)

@@ -112,6 +112,15 @@ struct TypeStyle: Sendable, Equatable {
     /// Text style to scale with for Dynamic Type; nil = fixed size (tiles, huge score).
     var relativeTo: UIFont.TextStyle? = .body
 
+    /// The same style at another size (the game on iPad).
+    func scaled(by scale: CGFloat) -> TypeStyle {
+        var style = self
+        style.size *= scale
+        style.tracking *= scale
+        style.lineSpacing *= scale
+        return style
+    }
+
     // Unbounded
     /// "WordFinder" logo on Home: 22/800, tracking −0.5.
     static let logo = TypeStyle(family: .unbounded, size: 22, weight: .heavy, tracking: -0.5, relativeTo: .title2)

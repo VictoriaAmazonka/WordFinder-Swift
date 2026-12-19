@@ -19,8 +19,11 @@ struct CategoriesView: View {
     /// Lock nudges, per tapped locked option.
     @State private var nudges: [String: Int] = [:]
 
-    /// Locked categories shown before the "+N more" tile (mockup: 3 + more, 10 tiles in all).
-    private static let lockedPreviewCount = 3
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// Two columns on phones (mockup), three on iPad.
+    private var columnCount: Int { horizontalSizeClass == .regular ? 3 : 2 }
+    /// Locked categories shown before the "+N more" tile: full rows (mockup: 3 + more, 10 tiles in all; iPad 12).
+    private var lockedPreviewCount: Int { columnCount == 3 ? 5 : 3 }
 
     private var locks: SetupLocks { SetupLocks(isPro: app.store.isPro, freeCategoryIds: freeCategoryIds) }
     /// The stored choice with anything that is locked again put back to the standard one.
@@ -30,6 +33,7 @@ struct CategoriesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                    .avoidsWindowControls()
 
                 groupLabel(L10n.categoriesDifficulty)
                     .padding(.top, 20)
@@ -58,6 +62,7 @@ struct CategoriesView: View {
             .padding(.horizontal, Ink.Space.screen)
             .padding(.top, 11)
             .padding(.bottom, 16)
+            .pageWidth()
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)
@@ -158,14 +163,14 @@ struct CategoriesView: View {
         items += open.map { .category($0, isLocked: false) }
         guard !isPro else { return items }
         let locked = summaries.filter { !freeCategoryIds.contains($0.id) }
-        items += locked.prefix(Self.lockedPreviewCount).map { .category($0, isLocked: true) }
-        let hidden = locked.count - Self.lockedPreviewCount
+        items += locked.prefix(lockedPreviewCount).map { .category($0, isLocked: true) }
+        let hidden = locked.count - lockedPreviewCount
         if hidden > 0 { items.append(.more(hidden)) }
         return items
     }
 
     private var categoryGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columnCount), spacing: 8) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let position = 6 + index
                 tile(item)
@@ -232,6 +237,7 @@ struct CategoriesView: View {
         .padding(.horizontal, Ink.Space.screen)
         .padding(.top, 8)
         .padding(.bottom, 2)
+        .pageWidth()
         .background(Ink.background)
     }
 

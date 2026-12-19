@@ -19,7 +19,7 @@ struct WFTabBar: View {
         .dynamicTypeSize(...DynamicTypeSize.large) // fixed height, like a system tab bar
         .padding(.top, 11)
         .frame(height: hasHomeIndicator ? 49 : 60, alignment: .top)
-        .frame(maxWidth: .infinity)
+        .pageWidth()
         .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 0 } action: { hasHomeIndicator = $0 }
         .background {
             Ink.tabBar.ignoresSafeArea(edges: .bottom)

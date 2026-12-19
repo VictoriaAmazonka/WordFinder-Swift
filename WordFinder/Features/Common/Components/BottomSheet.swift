@@ -54,8 +54,21 @@ struct BottomSheetContainer<Content: View>: View {
         }
         .foregroundStyle(Ink.text)
         .presentationDetents([.height(contentHeight)])
+        .fittedFormSheet()
         .presentationDragIndicator(.hidden)
         .presentationCornerRadius(Ink.Radius.sheet)
         .presentationBackground(Ink.surface)
+    }
+}
+
+private extension View {
+    /// iPad shows sheets as centered forms, which ignore detents: this fits the form to the content's height.
+    @ViewBuilder
+    func fittedFormSheet() -> some View {
+        if #available(iOS 18, *) {
+            presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        } else {
+            self
+        }
     }
 }

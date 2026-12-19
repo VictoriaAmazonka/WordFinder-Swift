@@ -6,6 +6,8 @@ import SwiftUI
 struct GameTile: View {
     let letter: String
     let state: LetterTileState
+    /// Tile side; the corners of the flash and the glow scale with it, like the tile's own.
+    var side: CGFloat = Ink.Size.tile
     /// Delay before the green flip starts, by the tile's place in the solved path.
     var waveDelay: Double = 0
     /// Drop-in delay for a new word, `nil` for no drop (skip slides the whole grid instead).
@@ -21,9 +23,10 @@ struct GameTile: View {
     @State private var flashes = 0
 
     var body: some View {
+        let radius = side * Ink.Radius.tile / Ink.Size.tile
         LetterTile(letter: letter, state: state, solvedDelay: waveDelay + Motion.flipInDuration)
-            .flash(trigger: flashes, cornerRadius: Ink.Radius.tile)
-            .glowPulse(trigger: glows, color: Ink.teal, cornerRadius: Ink.Radius.tile)
+            .flash(trigger: flashes, cornerRadius: radius)
+            .glowPulse(trigger: glows, color: Ink.teal, cornerRadius: radius)
             .tilePop(trigger: pops)
             .tileShrink(trigger: shrinks)
             .flipWave(isOn: state == .solved, delay: waveDelay)

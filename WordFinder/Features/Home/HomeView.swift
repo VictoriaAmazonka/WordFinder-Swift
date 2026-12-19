@@ -11,6 +11,7 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                    .avoidsWindowControls()
                     .pageEntrance(0)
                 if let newWords = app.remoteContent.bannerCounts[app.settings.language] {
                     NewWordsBanner(count: newWords, isPro: app.store.isPro) {
@@ -41,6 +42,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
+            .pageWidth()
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)

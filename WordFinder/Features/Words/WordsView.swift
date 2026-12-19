@@ -30,6 +30,7 @@ struct WordsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header
+                    .avoidsWindowControls()
                     .pageEntrance(0)
                 stats
                     .padding(.top, 16)
@@ -67,6 +68,7 @@ struct WordsView: View {
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
+            .pageWidth()
         }
         .scrollDismissesKeyboard(.immediately)
         .scrollBounceBehavior(.basedOnSize)

@@ -13,9 +13,6 @@
     "%@, %@" : {
       "shouldTranslate" : false
     },
-    "%@: %@" : {
-      "shouldTranslate" : false
-    },
     "%@%@" : {
       "shouldTranslate" : false
     },
@@ -1221,74 +1218,6 @@
         }
       }
     },
-    "Daily.Home.NewIn" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New puzzle in %1$d h %2$d min"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нове завдання через %1$d год %2$d хв"
-          }
-        }
-      }
-    },
-    "Daily.Home.NewInMinutes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New puzzle in %d min"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нове завдання через %d хв"
-          }
-        }
-      }
-    },
-    "Daily.Home.SeeResult" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See today's result"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Результат дня"
-          }
-        }
-      }
-    },
-    "Daily.Home.Title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Daily challenge"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Щоденне завдання"
-          }
-        }
-      }
-    },
     "Daily.Home.Left" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1319,6 +1248,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ще %d хв"
+          }
+        }
+      }
+    },
+    "Daily.Home.NewIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New puzzle in %1$d h %2$d min"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нове завдання через %1$d год %2$d хв"
+          }
+        }
+      }
+    },
+    "Daily.Home.NewInMinutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New puzzle in %d min"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нове завдання через %d хв"
           }
         }
       }
@@ -1357,6 +1320,23 @@
         }
       }
     },
+    "Daily.Home.SeeResult" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See today's result"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Результат дня"
+          }
+        }
+      }
+    },
     "Daily.Home.StreakLabel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1370,6 +1350,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Серія: %d"
+          }
+        }
+      }
+    },
+    "Daily.Home.Title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily challenge"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Щоденне завдання"
           }
         }
       }
@@ -5845,6 +5842,23 @@
         }
       }
     },
+    "Shell.Home.MinutesUnit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "min"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "хв"
+          }
+        }
+      }
+    },
     "Shell.Home.MultiWord" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6011,23 +6025,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Оберіть час, щоб почати"
-          }
-        }
-      }
-    },
-    "Shell.Home.MinutesUnit" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "min"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "хв"
           }
         }
       }

@@ -75,7 +75,7 @@ struct LetterTile: View {
     }
 }
 
-/// One answer slot above the grid: 34×44, radius 10, Unbounded 19/700.
+/// One answer slot above the grid: 34×44, radius 10, Unbounded 19/700, all multiplied by `scale`.
 struct AnswerSlot: View {
     enum SlotState: Sendable, Equatable {
         /// 2 pt `track` outline, no letter.
@@ -88,13 +88,14 @@ struct AnswerSlot: View {
 
     var letter: String = ""
     var state: SlotState = .empty
+    var scale: CGFloat = 1
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Ink.Radius.slot, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Ink.Radius.slot * scale, style: .continuous)
         Text(letter)
-            .textStyle(.slotLetter)
+            .textStyle(.slotLetter.scaled(by: scale))
             .foregroundStyle(state == .solved ? Ink.onSuccess : Ink.textOnLight)
-            .frame(width: Ink.Size.slotWidth, height: Ink.Size.slotHeight)
+            .frame(width: Ink.Size.slotWidth * scale, height: Ink.Size.slotHeight * scale)
             .background {
                 switch state {
                 case .empty: shape.strokeBorder(Ink.track, lineWidth: 2)

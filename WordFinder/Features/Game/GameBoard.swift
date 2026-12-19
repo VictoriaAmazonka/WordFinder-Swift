@@ -38,6 +38,8 @@ struct GameBoard: View {
     var size: Int = GameEngine.defaultGridSize
     /// False while a solved board is held on screen; a touch then calls `onInactiveTouch`.
     var isInteractive = true
+    /// Largest board, as a multiple of `maxWidth(for:)` (iPad: `GameLayout.boardScale`).
+    var maxScale: CGFloat = 1
     /// Tiles drop in when the board appears (new word); false when the grid slides in (skip).
     var dropsIn = true
     var hintTrigger = 0
@@ -92,7 +94,7 @@ struct GameBoard: View {
             .gesture(dragGesture(metrics))
         }
         .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: Self.maxWidth(for: size))
+        .frame(maxWidth: Self.maxWidth(for: size) * maxScale)
     }
 
     private func tile(_ index: Int, _ metrics: Metrics) -> some View {
@@ -102,6 +104,7 @@ struct GameBoard: View {
         return GameTile(
             letter: letter,
             state: state,
+            side: metrics.side,
             waveDelay: Motion.waveDelay(index: order, count: board.path.count),
             dropDelay: dropsIn ? Motion.newWordDelay(index: index, size: size) : nil,
             hintTrigger: hintTrigger,

@@ -105,6 +105,9 @@ Onboarding: https://claude.ai/artifact/QJzpVejSFVAxqTXqU4AVia
   no hex in screens. Dark-first. Fonts: Unbounded (headings, tiles, numbers), Manrope (UI).
 - Ember = action, teal = hints only, gold = Premium only, success green = solved.
 - Radii: tiles 16, cards 20–28, buttons 16–18. Min touch target 44 pt. Icons: SF Symbols.
+- iPad and resizable windows: page content gets `.pageWidth()`, top headers `.avoidsWindowControls()`; Game and How to play take sizes from `GameLayout` and
+  place clue, answer, board and controls with `GameStage` (board beside the clue when wider than tall).
+  Dialogs go on the row that opens them (popovers on iPad).
 - Features not built yet keep their mockup place with a "Soon" chip, or stay hidden.
 
 ### Motion (the game should always feel alive)

@@ -33,6 +33,7 @@ struct RootView: View {
                 AppShell()
             }
         }
+        .readsWindowControls()
         .tint(Ink.ember)
         .preferredColorScheme(.dark)
     }

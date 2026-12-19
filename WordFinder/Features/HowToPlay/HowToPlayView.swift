@@ -14,7 +14,10 @@ struct HowToPlayView: View {
         ZStack {
             Ink.background.ignoresSafeArea()
             if let round {
-                PracticeRoundView(round: round, isReplay: isReplay, onClose: onClose)
+                GeometryReader { proxy in
+                    PracticeRoundView(round: round, isReplay: isReplay, layout: GameLayout(size: proxy.size), onClose: onClose)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .onAppear {
@@ -26,6 +29,7 @@ struct HowToPlayView: View {
 private struct PracticeRoundView: View {
     let round: PracticeRound
     let isReplay: Bool
+    let layout: GameLayout
     let onClose: () -> Void
 
     @Environment(AppModel.self) private var app
@@ -44,6 +48,7 @@ private struct PracticeRoundView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+                .avoidsWindowControls(maxWidth: maxWidth, padding: Ink.Space.screenFocused)
             message
                 .padding(.top, 18)
             if round.step == .ready {
@@ -57,7 +62,7 @@ private struct PracticeRoundView: View {
         .padding(.horizontal, Ink.Space.screenFocused)
         .padding(.top, 8)
         .padding(.bottom, 16)
-        .frame(maxWidth: 480, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: maxWidth, maxHeight: layout.isRegular ? 960 : .infinity, alignment: .top)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .wfAnimation(Motion.fade, value: round.step)
         .task(id: demoKey) { await runDemo() }
@@ -67,6 +72,12 @@ private struct PracticeRoundView: View {
         .onChange(of: text) { _, text in
             AccessibilityNotification.Announcement("\(text.title) \(text.body)").post()
         }
+    }
+
+    /// Only the practice board goes beside its clue in a wide window.
+    private var maxWidth: CGFloat {
+        guard layout.isRegular else { return 480 }
+        return layout.isWide && round.step != .ready ? 960 : 600
     }
 
     // MARK: - Header
@@ -152,7 +163,8 @@ private struct PracticeRoundView: View {
     // MARK: - Practice
 
     private var practice: some View {
-        VStack(spacing: 0) {
+        GameStage(layout: layout, maxBoardSide: GameBoard.maxWidth(for: PracticeRound.gridSize) * layout.boardScale,
+                  answerSpacing: 18, boardSpacing: 22, controlsSpacing: 16, pinsControls: true) {
             VStack(spacing: 2) {
                 Text(L10n.howToClue)
                     .textStyle(.footnote)
@@ -170,13 +182,8 @@ private struct PracticeRoundView: View {
             .accessibilityElement(children: .combine)
 
             answerRow
-                .padding(.top, 18)
 
             board
-                .padding(.top, 22)
-                .layoutPriority(1)
-
-            Spacer(minLength: 16)
 
             // The button's place is kept on the first step too.
             ZStack {
@@ -199,9 +206,10 @@ private struct PracticeRoundView: View {
         return HStack(spacing: Ink.Space.slotGap) {
             ForEach(round.word.answer.indices, id: \.self) { position in
                 ZStack {
-                    AnswerSlot(state: .empty)
+                    AnswerSlot(state: .empty, scale: layout.slotScale)
                     if position < path.count {
-                        AnswerSlot(letter: round.word.letters[path[position]], state: round.isSolved ? .solved : .filled)
+                        AnswerSlot(letter: round.word.letters[path[position]], state: round.isSolved ? .solved : .filled,
+                                   scale: layout.slotScale)
                             .id(path[position])
                             .wfTransition(.asymmetric(
                                 insertion: .offset(y: 28).combined(with: .scale(scale: 0.5)).combined(with: .opacity),
@@ -226,6 +234,7 @@ private struct PracticeRoundView: View {
                                  hinted: hintedTile, isSolved: round.isSolved),
             size: size,
             isInteractive: round.isPlayable,
+            maxScale: layout.boardScale,
             hintTrigger: hintCount,
             wrongTrigger: wrongCount,
             onTap: tap,
@@ -235,13 +244,13 @@ private struct PracticeRoundView: View {
             .overlay {
                 GameBoard(
                     board: BoardSnapshot(serial: round.step.rawValue, letters: round.word.letters, path: demoPath),
-                    size: size, isInteractive: false, dropsIn: false, onTap: { _ in }, onEnter: { _ in })
+                    size: size, isInteractive: false, maxScale: layout.boardScale, dropsIn: false, onTap: { _ in }, onEnter: { _ in })
                     .overlay { if !reduceMotion { finger } }
                     .opacity(demoCount == nil ? 0 : 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
-            .frame(maxWidth: GameBoard.maxWidth(for: size))
+            .frame(maxWidth: GameBoard.maxWidth(for: size) * layout.boardScale)
     }
 
     private var finger: some View {

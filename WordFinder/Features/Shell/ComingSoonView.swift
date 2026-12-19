@@ -44,6 +44,7 @@ struct ComingSoonView: View {
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
+            .pageWidth()
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)

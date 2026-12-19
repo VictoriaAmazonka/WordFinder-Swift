@@ -37,6 +37,7 @@ struct GameOverView: View {
 
             if result.isRecord {
                 ConfettiBurst(isBursting: isConfettiBursting)
+                    .frame(maxWidth: Ink.Width.confetti)
                     .frame(height: 300)
             }
 

@@ -152,56 +152,65 @@ struct GameView: View {
 
     // MARK: - Layout
 
-    @ViewBuilder
     private func content(_ engine: GameEngine) -> some View {
         let shown = held ?? live(engine)
-        VStack(spacing: 0) {
-            header(engine)
-
-            if engine.daily != nil {
-                SegmentedProgress(total: DailyPicker.wordsPerDay, completed: engine.dailyWordIndex, segmentWidth: 44)
-                    .padding(.top, 12)
-                    .accessibilityElement()
-                    .accessibilityLabel(L10n.dailyWordOf(min(engine.dailyWordIndex + 1, DailyPicker.wordsPerDay),
-                                                         DailyPicker.wordsPerDay))
-            } else if !engine.mode.isFreeplay, let total = engine.mode.seconds, total > 0 {
-                ProgressTrack(value: Double(engine.secondsLeft) / Double(total),
-                              track: Ink.surfaceRaised, height: 6, animation: Motion.timerBar)
-                    .padding(.top, 12)
-                    .accessibilityHidden(true)
-            }
-
-            clue(shown)
-                .padding(.top, 22)
-
-            answerRow(shown, engine)
-                .padding(.top, 22)
-
-            grid(shown, engine)
-                .padding(.top, 22)
-
-            ZStack(alignment: .top) {
-                if let banner {
-                    solvedBanner(banner)
-                        .wfTransition(.scale(scale: 0.9).combined(with: .opacity))
-                } else {
-                    VStack(spacing: 0) {
-                        controls(engine)
-                        Text(L10n.gameHelperSwipe)
-                            .textStyle(.footnoteRegular)
-                            .foregroundStyle(Ink.textSubtle)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 12)
-                    }
-                    .transition(.opacity)
+        return GeometryReader { proxy in
+            let layout = GameLayout(size: proxy.size)
+            VStack(spacing: 0) {
+                header(engine)
+                    .avoidsWindowControls(maxWidth: layout.contentWidth, padding: Ink.Space.screenFocused)
+                progress(engine)
+                GameStage(layout: layout, maxBoardSide: GameBoard.maxWidth(for: engine.gridSize) * layout.boardScale) {
+                    // Each in its own container: a word sliding out must not count as a fifth view.
+                    ZStack { clue(shown, layout) }
+                    ZStack { answerRow(shown, engine, layout) }
+                    ZStack { grid(shown, engine, layout) }
+                    controlsOrBanner(engine)
                 }
+                .padding(.top, 22)
+                .padding(.bottom, layout.isWide ? 16 : 0)
             }
-            .padding(.top, 18)
-
-            Spacer(minLength: 0)
+            .padding(.horizontal, Ink.Space.screenFocused)
+            .frame(maxWidth: layout.contentWidth)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(.horizontal, Ink.Space.screenFocused)
-        .frame(maxWidth: 500)
+    }
+
+    @ViewBuilder
+    private func progress(_ engine: GameEngine) -> some View {
+        if engine.daily != nil {
+            SegmentedProgress(total: DailyPicker.wordsPerDay, completed: engine.dailyWordIndex, segmentWidth: 44)
+                .padding(.top, 12)
+                .accessibilityElement()
+                .accessibilityLabel(L10n.dailyWordOf(min(engine.dailyWordIndex + 1, DailyPicker.wordsPerDay),
+                                                     DailyPicker.wordsPerDay))
+        } else if !engine.mode.isFreeplay, let total = engine.mode.seconds, total > 0 {
+            ProgressTrack(value: Double(engine.secondsLeft) / Double(total),
+                          track: Ink.surfaceRaised, height: 6, animation: Motion.timerBar)
+                .padding(.top, 12)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func controlsOrBanner(_ engine: GameEngine) -> some View {
+        ZStack(alignment: .top) {
+            // Hidden under the banner, not removed: the board is sized by what the controls leave.
+            VStack(spacing: 0) {
+                controls(engine)
+                Text(L10n.gameHelperSwipe)
+                    .textStyle(.footnoteRegular)
+                    .foregroundStyle(Ink.textSubtle)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 12)
+            }
+            .opacity(banner == nil ? 1 : 0)
+            .allowsHitTesting(banner == nil)
+            .accessibilityHidden(banner != nil)
+            if let banner {
+                solvedBanner(banner)
+                    .wfTransition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
     }
 
     private func header(_ engine: GameEngine) -> some View {
@@ -289,13 +298,13 @@ struct GameView: View {
         .frame(height: 44)
     }
 
-    private func clue(_ shown: DisplayedWord) -> some View {
+    private func clue(_ shown: DisplayedWord, _ layout: GameLayout) -> some View {
         VStack(spacing: 14) {
             if let category = shown.category {
                 Chip(category, style: .category)
             }
             Text(shown.clue)
-                .textStyle(.clue)
+                .textStyle(.clue.scaled(by: layout.clueScale))
                 .foregroundStyle(Ink.text)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -307,17 +316,18 @@ struct GameView: View {
         .wfAnimation(Motion.newWord, value: shown.serial)
     }
 
-    private func answerRow(_ shown: DisplayedWord, _ engine: GameEngine) -> some View {
+    private func answerRow(_ shown: DisplayedWord, _ engine: GameEngine, _ layout: GameLayout) -> some View {
         let count = shown.slots.count
-        let needed = CGFloat(count) * Ink.Size.slotWidth + CGFloat(max(count - 1, 0)) * Ink.Space.slotGap
+        let slotScale = layout.slotScale
+        let needed = CGFloat(count) * Ink.Size.slotWidth * slotScale + CGFloat(max(count - 1, 0)) * Ink.Space.slotGap
         let scale = needed > 0 ? min(1, slotRowWidth / needed) : 1
         return HStack(spacing: Ink.Space.slotGap) {
             ForEach(0..<count, id: \.self) { position in
                 let letter = shown.slots[position]
                 ZStack {
-                    AnswerSlot(state: .empty)
+                    AnswerSlot(state: .empty, scale: slotScale)
                     if !letter.isEmpty {
-                        AnswerSlot(letter: letter, state: shown.isSolved ? .solved : .filled)
+                        AnswerSlot(letter: letter, state: shown.isSolved ? .solved : .filled, scale: slotScale)
                             .id(letter)
                             .wfTransition(.asymmetric(
                                 insertion: .offset(y: 28).combined(with: .scale(scale: 0.5)).combined(with: .opacity),
@@ -331,8 +341,9 @@ struct GameView: View {
         .animation(Motion.tilePop, value: shown.isSolved)
         .scaleEffect(scale)
         // Lay out at the scaled size, so a long word (10+ letters) never widens the screen past its margins.
-        .frame(width: needed * scale, height: Ink.Size.slotHeight * scale)
-        .frame(maxWidth: .infinity)
+        .frame(width: needed * scale, height: Ink.Size.slotHeight * slotScale * scale)
+        // `minWidth: 0`: the row reports the space it has, not its own width, when the window gets narrower.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotRowWidth = $0 }
         .wordBounce(trigger: bounceCount)
         .shake(shakes)
@@ -344,11 +355,12 @@ struct GameView: View {
         .accessibilityAction(named: L10n.clearWord) { clear(engine) }
     }
 
-    private func grid(_ shown: DisplayedWord, _ engine: GameEngine) -> some View {
+    private func grid(_ shown: DisplayedWord, _ engine: GameEngine, _ layout: GameLayout) -> some View {
         GameBoard(
             board: shown.board,
             size: engine.gridSize,
             isInteractive: held == nil,
+            maxScale: layout.boardScale,
             dropsIn: boardMotion == .drop,
             hintTrigger: hintCount,
             wrongTrigger: wrongCount,
@@ -360,7 +372,7 @@ struct GameView: View {
                           ? .asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                         removal: .move(edge: .leading).combined(with: .opacity))
                           : .asymmetric(insertion: .identity, removal: .opacity))
-            .frame(maxWidth: GameBoard.maxWidth(for: engine.gridSize))
+            .frame(maxWidth: GameBoard.maxWidth(for: engine.gridSize) * layout.boardScale)
             .overlay(alignment: .bottom) {
                 if let toast {
                     toastView(toast)
@@ -369,7 +381,10 @@ struct GameView: View {
                         .accessibilityAddTraits(.isStaticText)
                 }
             }
+            // Hides the boards sliding in and out, but not the larger current tile at the board's edge.
+            .padding(6)
             .clipped()
+            .padding(-6)
     }
 
     private func toastView(_ toast: Toast) -> some View {

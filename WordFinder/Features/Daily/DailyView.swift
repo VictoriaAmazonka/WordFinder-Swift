@@ -25,6 +25,7 @@ struct DailyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 header
+                    .avoidsWindowControls()
                     .pageEntrance(0)
                 if let result {
                     let summary = DailySummary(result: result, streak: daily.streak, date: daily.date(of: today))
@@ -52,8 +53,7 @@ struct DailyView: View {
             }
             .padding(.horizontal, Ink.Space.screen)
             .padding(.bottom, 24)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            .pageWidth()
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Ink.background)
