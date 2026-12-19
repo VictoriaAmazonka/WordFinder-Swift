@@ -24,7 +24,7 @@ The scheme uses `WordFinder.storekit` for local purchases.
 DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugLaunch.swift`):
 - `-wfScreen home|daily|dailyGame|words|me|categories|game|outOfHints|extraTime|trackingExplainer|gameOver|paywall|howToPlay|leaderboard`
   (add `-IsFirstGame '<false/>'` to skip How to play). `-wfScreen` runs never touch the developer's iCloud.
-- State: `-wfGameState midWord|hint|solved`, `-wfGrid 4|5|6`, `-wfDaily fresh|done|streak`, `-wfWords demo` (writes to the
+- State: `-wfGameState midWord|hint|solved`, `-wfWord <word>` (deals that word), `-wfGrid 4|5|6`, `-wfDaily fresh|done|streak`, `-wfWords demo` (writes to the
   simulator database), `-wfNewWords N`, `-wfLeaderboardMode timed2|timed5|timed10`, `-wfFakeLeaderboard YES`,
   `-wfFakeAds YES` (with `-Ads.Holdout '<false/>'`), `-wfPaywallSource <raw>`.
 - Player: `-IsPro '<true/>' -IsFounder '<true/>'`, `-Language 0|1`, `-AppleLanguages '(uk)' -AppleLocale uk_UA`.
@@ -41,6 +41,7 @@ DEBUG launch arguments (`xcrun simctl launch`; details in `Features/Shell/DebugL
 | `WordFinder/App` | app entry, `AppModel`, strings per area (`L10n+<Area>.swift`) |
 | `Config` | entitlements (iCloud key-value), extra Info.plist keys (ads) |
 | `Content` | source of truth for words (CSVs, `manifest.json`) |
+| `Marketing` | `AppStore.md` (store listing, en and uk), `Tools` (Swift package that captures and captions the screenshots; PNGs are gitignored) |
 | `Tools` | `wordgen` (content build and publish), `seed-leaderboard` |
 | `functions`, `firebase` | Cloud Functions (TypeScript, `europe-west1`), security rules, indexes |
 

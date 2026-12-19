@@ -5,6 +5,7 @@ import Foundation
 /// home, daily, words, me, game (2-minute game), outOfHints (game + Out-of-hints sheet), gameOver (sample result), paywall, howToPlay,
 /// categories (Categories & difficulty), leaderboard (global rating with fake boards; the nickname picker opens on the first
 /// visit unless `-Leaderboard.Nickname <name>` is passed; `-wfLeaderboardMode timed2|timed5|timed10`).
+/// `-wfWord <word>` (with `game`) always deals that word of the current language.
 /// `-wfFakeLeaderboard YES` uses the fake boards on other screens too (e.g. the Game over rank row, Me).
 /// Daily (Phase 7): `-wfScreen daily` (fake daily board) with `-wfDaily fresh|done|streak` for a fake history
 /// (also on `home`); `-wfScreen dailyGame` plays today's puzzle.

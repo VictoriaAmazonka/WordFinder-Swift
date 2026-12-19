@@ -32,3 +32,8 @@ functions/node_modules/
 functions/lib/
 Tools/seed-leaderboard/.venv/
 firestore-debug.log
+
+# Marketing: generated App Store screenshots (rebuild with `swift run --package-path Marketing/Tools screenshots`)
+Marketing/en/
+Marketing/uk/
+Marketing/Tools/.build/

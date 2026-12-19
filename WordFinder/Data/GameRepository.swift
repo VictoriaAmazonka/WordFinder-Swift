@@ -30,6 +30,9 @@ final class GameRepository: GameDataSource {
 
     /// A random unplayed live word that matches `filter` exactly (no fallback: `GameEngine` widens the filter).
     func randomUnplayedWord(_ filter: WordFilter) -> GameWord? {
+        #if DEBUG
+        if let word = debugWord() { return word }
+        #endif
         let (predicate, values) = Self.predicate(filter)
         return fetchWords("""
             SELECT \(Self.wordColumns) FROM \(words)
@@ -72,6 +75,14 @@ final class GameRepository: GameDataSource {
             log.error("resetAnswered failed: \(String(describing: error), privacy: .public)")
         }
     }
+
+    #if DEBUG
+    /// `-wfWord <word>`: always deals this word of the current language (App Store screenshots, `Marketing/Tools`).
+    private func debugWord() -> GameWord? {
+        guard let word = UserDefaults.standard.string(forKey: "wfWord") else { return nil }
+        return fetchWords("SELECT \(Self.wordColumns) FROM \(words) WHERE Word = ? AND IsRetired = 0 LIMIT 1", [.text(word)]).first
+    }
+    #endif
 
     // MARK: - Word history (Phase 9: My words, review)
 
